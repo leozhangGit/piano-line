@@ -102,6 +102,10 @@ The editor shows the selected duration and explains unavailable actions. Rhythm 
 
 ## Deployment
 
-Run `python3 non-prod/package.py` from the project folder and extract `non-prod/Piano-Line-1.0.zip` to the static host. The archive includes only the application, both model assets, samples and vendor dependencies with attribution. Use the extracted folder as your server root. Keep the repository, personal music and research archive private.
+Run `python3 non-prod/package.py` from the project folder and extract `non-prod/Piano-Line-1.0.zip` to the static host. The archive includes the application, both production model assets, samples, vendor dependencies and license notices. Use the extracted folder as your server root. Keep personal recordings and the research archive out of the deployed site.
 
 For local development use `python3 -m http.server 8765 --bind 127.0.0.1` from the extracted folder. See [development checks and archives](non-prod/README.md) for test commands.
+
+## License
+
+Piano Line’s original code, documentation and model weights are available under the [MIT License](LICENSE). Third-party libraries, fonts and samples retain their own terms. See the [vendor notices](vendor/) and [piano sample attribution](samples/README.md).

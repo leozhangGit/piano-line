@@ -10,7 +10,7 @@ output = Path(sys.argv[1]) if len(sys.argv) == 2 else root / "non-prod" / "Piano
 index = root / "index.html"
 html = index.read_text()
 scripts = {url.split("?")[0] for url in re.findall(r'<script src="([^"]+)"', html)}
-assets = {"index.html", "style.css", "editor.css", "library.css", "samples/README.md"}
+assets = {"LICENSE", "index.html", "style.css", "editor.css", "library.css", "samples/README.md"}
 for item in scripts:
     if not re.fullmatch(r"(?:(?:models|vendor)/)?[a-z0-9.-]+\.js", item):
         raise ValueError(item)
