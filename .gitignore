@@ -1,0 +1,31 @@
+# Local settings and caches
+.DS_Store
+.env
+.env.*
+!.env.example
+node_modules/
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Exported scores, reports and release packages
+/output/
+/non-prod/research/output/
+/non-prod/*.zip
+
+# Private recordings and training inputs. Keep the bundled piano test samples.
+*.[Mm][Oo][Vv]
+*.[Mm][Pp]4
+*.[Mm]4[Aa]
+*.[Hh][Ee][Ii][Cc]
+*.[Ww][Aa][Vv]
+*.[Aa][Ii][Ff]
+*.[Aa][Ii][Ff][Ff]
+*.raw
+*.flac
+*.mp3
+*.npz
+*.npy
+!/samples/[0-9][0-9].wav
+!/non-prod/research/samples/[0-9][0-9].wav

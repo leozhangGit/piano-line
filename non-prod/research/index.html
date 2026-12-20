@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Piano Line • Piano practice and transcription</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+<symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 4Q6 2 8 3L21 11Q22 12 21 13L8 21Q6 22 6 20Z"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4"/></symbol>
+<symbol id="printIcon" viewBox="0 0 24 24"><path d="M6 8V3h12v5M6 17H3V8h18v9h-3M6 14h12v7H6zM17 11h1"/></symbol>
+<symbol id="folder" viewBox="0 0 24 24"><path d="M3 19V5h7l3 3h8v3M3 19h16l3-8H6z"/></symbol>
+<symbol id="saveIcon" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v6h16v-6"/></symbol>
+<symbol id="stop" viewBox="0 0 24 24"><rect fill="currentColor" x="5" y="5" width="14" height="14" rx="2"/></symbol>
+<symbol id="controls" viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.4"/><circle cx="15" cy="17" r="2.4"/></symbol>
+<symbol id="music" viewBox="0 0 24 24"><path d="M8 18V6l13-3v12M8 10l13-3"/><ellipse cx="5" cy="18.5" rx="3" ry="2.5"/><ellipse cx="18" cy="15.5" rx="3" ry="2.5"/></symbol>
+<symbol id="keys" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M9 5v15m6-15v15M9 5v8m6-8v8"/><path stroke-width="4" d="M9 6v6m6-6v6"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+</svg>
+<header><div class="wrap bar">
+<h1><svg width="38" height="38" viewBox="0 0 38 38" aria-hidden="true">
+<rect x="1" y="3" width="36" height="32" rx="7" fill="var(--accent)"/>
+<path d="M10 4v30M19 4v30M28 4v30" stroke="white" stroke-width="1.5"/>
+<path d="M10 3v18M19 3v18" stroke="white" stroke-width="5"/>
+</svg>Piano Line</h1>
+<div class="actions">
+<button id="openXML" title="Open MusicXML" aria-label="Open MusicXML"><svg><use href="#folder"/></svg><span>Open MusicXML</span></button>
+<input type="file" id="fileXML" accept=".musicxml,.xml,.mxl" hidden>
+<button id="demo"><svg><use href="#play"/></svg><span>Play demo</span></button>
+<button id="listen" title="Transcribe your piano playing"><svg><use href="#mic"/></svg><span>Start microphone</span></button>
+<div class="follow-actions">
+<button id="follow" title="Play along on piano without recording"><svg><use href="#mic"/></svg><span>Start microphone follow</span></button>
+<select id="followMode" aria-label="Follow tempo" title="Follow tempo"><option value="adaptive">Adaptive</option><option value="fixed">Fixed</option></select>
+</div>
+<button id="settings" aria-label="Settings" title="Settings"><svg><use href="#controls"/></svg></button>
+</div></div></header>
+<main class="wrap">
+<div id="alert" role="alert" hidden></div>
+<section class="top">
+<div class="score">
+<div class="row tools"><h2><svg><use href="#music"/></svg>Grand staff</h2><span id="status" role="status">Preview</span>
+<div class="pitch-readout"><strong id="note"></strong><span id="detail"></span></div>
+<div class="score-controls">
+<select id="key" aria-label="Key signature"></select>
+<select id="meter" aria-label="Time signature"><option>4/4</option><option>3/4</option><option>2/4</option></select>
+<button id="tempo" title="Tempo settings">♩ = 96</button>
+<select id="density" aria-label="Measures per row" title="Measures per row">
+<option value="1">1 bar</option><option value="2">2 bars</option><option value="3">3 bars</option>
+<option value="4" selected>4 bars</option><option value="5">5 bars</option><option value="6">6 bars</option>
+</select>
+<div class="range"><button id="back" aria-label="Earlier measures">‹</button><span id="measure"></span><button id="forward" aria-label="Later measures">›</button></div>
+</div></div>
+<div id="staff" tabindex="0" role="region" aria-label="Grand staff"></div>
+<div id="practice" hidden>
+<strong id="practiceInfo"></strong>
+<button id="showLegend" aria-haspopup="dialog" aria-controls="feedbackLegend">Feedback legend</button>
+<button id="clearPractice">Clear feedback</button>
+</div>
+<div class="transport">
+<select id="takes" aria-label="Scores and recordings in this tab" hidden><option value="">Current score</option></select>
+<button id="replay"><svg><use href="#play"/></svg><span>Playback</span></button>
+<div class="scrub"><output id="elapsed">0:00</output><input id="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="Playback position"><output id="total">0:00</output></div>
+<button id="print"><svg><use href="#printIcon"/></svg>Print</button>
+<button id="save"><svg><use href="#saveIcon"/></svg><span>Save PDF</span></button>
+<button id="saveXML" aria-label="Save MusicXML" title="Save an editable MusicXML score"><svg><use href="#saveIcon"/></svg><span><span class="save-word">Save </span>MusicXML</span></button>
+</div>
+</div>
+</section>
+<section class="piano">
+<div class="row"><h2><svg><use href="#keys"/></svg>Piano</h2><span class="compass">88 keys · A0–C8</span>
+<button id="result" aria-live="polite" aria-haspopup="dialog" hidden></button>
+<select aria-label="V2 test note" id="v2Key" hidden></select>
+<select aria-label="Test chord" id="preset"></select><button id="test" title="Compare Standard and Enhanced recognition on recorded piano notes"><svg><use href="#play"/></svg><span>Test chord</span></button>
+</div>
+<div id="keyboard" role="group" aria-label="88-key piano from A0 to C8"></div>
+</section>
+<footer><svg><use href="#lock"/></svg>Audio stays on your device</footer>
+</main>
+<dialog id="trialDetails" aria-labelledby="trialTitle">
+<form method="dialog">
+<div class="row"><h2 id="trialTitle">Piano recognition</h2><button aria-label="Close results">×</button></div>
+<p id="trialScore"></p>
+<table id="comparison">
+<thead><tr><th>Per reading</th><th>Standard</th><th>Enhanced</th></tr></thead>
+<tbody id="measurements"></tbody>
+</table>
+<p id="timingHelp"></p>
+<h3 id="selectedDetails"></h3>
+<dl>
+<dt>Played</dt><dd id="trialPlayed"></dd>
+<dt>Detected</dt><dd id="trialHeard"></dd>
+<dt>Missed</dt><dd id="trialMissing"></dd>
+<dt>Extra</dt><dd id="trialExtra"></dd>
+</dl>
+<p id="trialFrames"></p>
+<p>Individual Steinway Model B recordings from the <a href="https://theremin.music.uiowa.edu/MISpiano.html" target="_blank" rel="noopener">University of Iowa</a> are mixed directly into the detector. This test bypasses your microphone and room.</p>
+</form></dialog>
+<dialog id="feedbackLegend" aria-labelledby="legendTitle">
+<form method="dialog">
+<div class="row"><h2 id="legendTitle">Follow feedback</h2><button aria-label="Close legend" title="Close">×</button></div>
+<div class="legend">
+<span class="expected"><b>Blue</b>Next note or chord to play</span>
+<span class="correct"><b>Green</b>Right pitch, on time</span>
+<span class="wrong"><b>Red</b>Wrong pitch</span>
+<span class="timing"><b>Orange</b>Right pitch, early or late</span>
+<span class="missed"><b>Purple</b>Missed note</span>
+</div>
+</form>
+</dialog>
+<dialog id="u1" aria-labelledby="u1Title">
+<div class="row"><h2 id="u1Title">Yamaha U1 upright</h2><button aria-label="Close calibration" id="u1Close">×</button></div>
+<p id="u1Intro">Keep your device in its usual position. Play at medium volume without the pedal. Only key fingerprints are saved in this browser.</p>
+<div id="u1Config">
+<label for="u1Range">Practice range</label>
+<select id="u1Range">
+<option value="middle">Middle range · 34 keys (G2–E5)</option>
+<option value="quick">Quick C major · 3 keys</option>
+<option value="full">Full piano · 88 keys (A0–C8)</option>
+</select>
+<div id="u1Guide">
+<small id="u1Caption">First key</small>
+<div id="u1Staff" role="img"></div>
+<div id="u1Keyboard" aria-hidden="true"></div>
+<strong id="u1Hint"></strong>
+</div>
+<button id="u1Learn">Start calibration</button>
+<label for="u1Chord">Live comparison</label>
+<select id="u1Chord"></select>
+<p id="u1Coverage"></p>
+<button id="u1Compare">Compare on my piano</button>
+</div>
+<div id="u1Prompt" hidden>
+<small id="u1Count"></small>
+<strong id="u1Notes"></strong>
+<progress id="u1Progress" max="1" value="0"></progress>
+</div>
+<p role="status" id="u1Message"></p>
+<div id="u1Scores" hidden></div>
+<div class="row" id="u1Actions">
+<button id="u1Reset">Clear profile</button><button id="u1Skip" hidden>Skip key</button><button id="u1Stop" hidden>Stop listening</button>
+</div>
+</dialog>
+<dialog id="v2Lab" aria-labelledby="labTitle">
+<div class="row"><h2 id="labTitle">Single-key comparison</h2><button id="labClose" aria-label="Close comparison">×</button></div>
+<div id="pairTools" hidden>
+<div class="pairRow"><label>First key<select id="pairA"></select></label><label>Second key<select id="pairB"></select></label>
+<label class="extraVoice" hidden>Third key<select id="pairC"></select></label>
+<label class="extraVoice" hidden>Fourth key<select id="pairD"></select></label>
+<label class="extraVoice" hidden>Fifth key<select id="pairE"></select></label>
+<label id="takeALabel" hidden>First sample<select id="takeA"></select></label>
+<label id="takeBLabel" hidden>Second sample<select id="takeB"></select></label>
+<label id="takeCLabel" hidden>Third sample<select id="takeC"></select></label>
+<label id="takeDLabel" hidden>Fourth sample<select id="takeD"></select></label>
+<label id="takeELabel" hidden>Fifth sample<select id="takeE"></select></label>
+<label>Second key level<select id="pairGain"><option value="1">Equal</option><option value=".5">−6 dB</option><option value=".25">−12 dB</option></select></label>
+<label>Second key delay<select id="pairDelay"><option value="0">Together</option><option value="18">18 ms</option><option value="35">35 ms</option></select></label></div>
+<div class="pairRow" id="memoryTools" hidden>
+<label><span id="passageLabel">Memory example</span><select id="memoryExample">
+<option value="bass">Ringing bass</option>
+<option value="repeat">Quick repeats</option>
+<option value="steps">Moving melody</option>
+<option value="partial">C3 and G4</option>
+</select></label>
+<button id="memoryTest">Test memory</button>
+</div>
+<div class="pairRow" id="familyTools" hidden>
+<label>Harmonic example<select id="familyExample">
+<option value="48,67">3rd · C3 and G4</option>
+<option value="57,69">2nd · A3 and A4</option>
+<option value="47,71">4th · B2 and B4</option>
+<option value="45,73">5th · A2 and C♯5</option>
+<option value="41,72">6th · F2 and C5</option>
+</select></label>
+<button id="familyTest">Test harmonic</button>
+</div>
+<div class="labActions"><button id="pairRandom">Random pair</button><button id="octaveTest" hidden>Octave check</button><button id="recoverTest" hidden>Recover octave</button><button id="heldTest" hidden>Hold + repeat</button><button id="ringTest" hidden>Ring vs strike</button><button id="pairImport">Load U1 ZIP</button></div>
+<input type="file" hidden accept=".zip" id="pairFile">
+</div>
+<p id="labSource"></p>
+<div id="labReadout"><strong id="labResult" aria-live="polite"></strong><div id="labNotes"></div></div>
+<div id="heldResults" hidden>
+<div class="holdKey"><strong>Detected durations</strong><span>0 – 3.2 seconds</span></div>
+<div id="heldTracks"></div>
+</div>
+<details hidden id="compareModels"><summary>Compare models · V6.4 A, B, C and earlier</summary>
+<div id="modelResults" aria-live="polite"></div></details>
+<div class="labActions"><button id="labOriginal">Play original</button><button id="labSynth">Play V2 sound</button></div>
+<p>Piano Line rebuilds the sound from the detected pitch, attack level and duration using the Yamaha U1 model.</p>
+<div class="labActions"><button id="labRecord">Record 10 seconds</button><button id="labLoad">Open audio</button></div>
+<button id="labSave" hidden>Save original WAV</button>
+<input type="file" hidden id="labFile" accept="audio/*,.mov,.mp4">
+<p><span id="labHint">Play one key at a time.</span> Audio stays in memory until you close this comparison. Your staff and takes stay unchanged.</p>
+</dialog>
+<dialog id="prefs">
+<form method="dialog" novalidate>
+<div class="row"><h2>Settings</h2><button aria-label="Close settings">×</button></div>
+<div class="tempo-edit">
+<label for="bpm" id="tempoLabel">Playback tempo</label>
+<div><button type="button" id="slower" aria-label="Reduce tempo by 5 BPM">−</button>
+<input id="bpm" type="number" min="40" max="240" value="96" step="1" aria-describedby="tempoHelp"> BPM
+<button type="button" id="faster" aria-label="Increase tempo by 5 BPM">+</button></div>
+</div>
+<p id="tempoHelp"></p>
+<label>Show note names<input id="labels" type="checkbox" checked></label>
+<label>Hand split<select id="split"><option value="55">G3</option><option selected value="60">Middle C</option><option value="65">F4</option></select></label>
+<label>Reference pitch<select id="reference"><option value="432">A4 = 432 Hz</option><option selected value="440">A4 = 440 Hz</option><option value="442">A4 = 442 Hz</option></select></label>
+<h3>Piano recognition</h3>
+<label>Engine<select id="engine"><option value="dsp">Standard (DSP)</option><option value="ai">Enhanced (AI)</option><option value="v73">V7.3 · Octave detection</option><option value="v72">V7.2 · Generative verification</option><option value="v71">V7.1 · Temporal memory</option><option value="v7">V7.0 · Harmonic families</option><option value="v66">V6.6 · Hybrid octaves</option><option value="v65">V6.5 · Octave verification</option><option value="v64">V6.4 · Octave pairs</option><option value="v63">V6.3 · Hammer strikes</option><option value="v62">V6.2 · Residual search</option><option value="v61">V6.1 · Predictive acoustics</option><option value="v6">V6.0 · Continuous tracking</option><option value="v51">V5.1 · Harmonics and decay</option><option value="v5">V5 · Generative</option><option value="v41">V4.1 · Yamaha only</option><option value="v42">V4.2 · U1 fine-tuned</option><option value="v4">V4 · Up to five keys</option><option value="v3">V3.1 · Two keys</option><option value="v22">V2.2 · Bass and octaves</option><option value="v21">V2.1 · Generative</option><option value="v2">V2 · Single key</option></select></label>
+<label hidden id="octaveFilterSetting">Octave filter<select id="octaveFilter">
+<option value="protect" selected>Protect real octaves</option>
+<option value="strong">Stronger filtering</option>
+</select></label>
+<label hidden id="verifySetting">Verification<select id="verifyVariant">
+<option value="v65a">A · Contrastive</option>
+<option value="v65b">B · Acoustic likelihood</option>
+<option value="v65c" selected>C · Combined</option>
+</select></label>
+<label hidden id="octaveSetting">Octave model<select id="octaveVariant">
+<option value="v64a">A · Joint fit</option>
+<option value="v64b" selected>B · Phase + harmonics</option>
+<option value="v64c">C · Attack over time</option>
+</select></label>
+<p id="legacyHelp">Both run locally on your CPU. Test chord compares both on the same audio. The selected engine drives the staff, keyboard and Follow.</p>
+<div class="profile-control" id="v2Help" hidden><b>V2 · Yamaha U1</b>
+<p>Play one key at a time without pedal. V2 listens for new strikes and uses the fitted U1 sound for the keyboard and playback.</p>
+<a id="u1RecordingSheet" hidden href="output/pdf/Piano-Line-U1-J.pdf" target="_blank" rel="noopener">U1 recording guide · J1 and J2 (PDF)</a>
+<p>Use Test V2 above the keyboard to compare an original clip with its reconstruction.</p></div>
+<div class="profile-control" id="legacyProfile">
+<label>Yamaha U1 profile<input type="checkbox" id="useProfile"></label>
+<label for="profileSource">Source<select id="profileSource"><option value="file">88-key recording</option><option value="manual">Manual calibration</option></select></label>
+<p id="profileStatus"></p>
+<button id="pianoSetup" type="button">Calibrate or test my U1</button>
+</div>
+<label>Auto-detect tempo<input id="auto" type="checkbox" checked></label>
+<label id="polySetting">Detect multiple keys (up to 10)<input id="poly" type="checkbox" checked></label>
+<label>Sensitivity<select id="sensitivity"><option value=".018">Low</option><option selected value=".008">Medium</option><option value=".003">High</option></select></label>
+<p id="polyHelp">Follow checks the full set of keys when multi-key detection is on. Turn it off to practice one note at a time. Auto-detect tempo applies only to recording.</p>
+</form></dialog>
+<div id="paper"></div>
+<script src="vendor/pdf-lib.min.js"></script><script src="vendor/vexflow-bravura.js"></script><script src="harmony.js"></script><script src="rhythm.js"></script><script src="score.js"></script><script src="pitch.js"></script><script src="piano-profile.js"></script><script src="recognition.js"></script><script src="piano-test.js"></script><script src="models/v2.js"></script><script src="models/v21.js"></script><script src="models/v22.js"></script><script src="models/v3.js"></script><script src="models/v31.js"></script><script src="models/v4.js"></script><script src="models/v4-decision.js"></script><script src="models/v41.js"></script><script src="models/v42.js"></script><script src="models/v5.js"></script><script src="models/v51.js"></script><script src="models/v61.js"></script><script src="piano-v61.js"></script><script src="models/v62.js"></script><script src="piano-v62.js"></script><script src="models/v63.js"></script><script src="piano-v63.js"></script><script src="models/v64a.js"></script><script src="models/v64b.js"></script><script src="models/v64c.js"></script><script src="piano-v64.js"></script><script src="models/v65.js"></script><script src="piano-v65.js"></script><script src="models/v66.js"></script><script src="piano-v66.js"></script><script src="models/v7.js"></script><script src="models/v71.js"></script><script src="models/v72.js"></script><script src="models/v73.js"></script><script src="piano-v7.js"></script><script src="piano-v71.js"></script><script src="piano-v72.js"></script><script src="piano-v73.js"></script><script src="piano-v2.js"></script><script src="app.js"></script><script src="playback.js"></script><script src="musicxml.js"></script><script src="export.js"></script><script src="vendor/fflate.js"></script><script src="import.js"></script>
+<script src="follower.js"></script><script src="follow.js"></script><script src="models/u1-profile.js"></script><script src="calibration.js"></script><script src="v2-ui.js"></script>
+</body></html>

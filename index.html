@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Piano Line 1.0 · Piano practice and transcription</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css?v=51205a36d533">
+<link rel="stylesheet" href="editor.css?v=0040739140d9">
+<link rel="stylesheet" href="library.css?v=eabdeb6540b4">
+</head>
+<body>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+<symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 4Q6 2 8 3L21 11Q22 12 21 13L8 21Q6 22 6 20Z"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4"/></symbol>
+<symbol id="printIcon" viewBox="0 0 24 24"><path d="M6 8V3h12v5M6 17H3V8h18v9h-3M6 14h12v7H6zM17 11h1"/></symbol>
+<symbol id="folder" viewBox="0 0 24 24"><path d="M3 19V5h7l3 3h8v3M3 19h16l3-8H6z"/></symbol>
+<symbol id="booksIcon" viewBox="0 0 24 24"><path d="M3 4h4v16H3zM10 4h3v16h-3zM15 5l3-1 4 15-3 1zM3 8h4"/></symbol>
+<symbol id="shareIcon" viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M6 11H4v10h16V11h-2"/></symbol>
+<symbol id="renameIcon" viewBox="0 0 24 24"><path d="M4 16 16 4q1-1 2 0l2 2q1 1 0 2L8 20l-5 1zM14 6l4 4"/></symbol>
+<symbol id="trashIcon" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></symbol>
+<symbol id="searchIcon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+<symbol id="saveIcon" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v6h16v-6"/></symbol>
+<symbol id="stop" viewBox="0 0 24 24"><rect fill="currentColor" x="5" y="5" width="14" height="14" rx="2"/></symbol>
+<symbol id="controls" viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.4"/><circle cx="15" cy="17" r="2.4"/></symbol>
+<symbol id="music" viewBox="0 0 24 24"><path d="M8 18V6l13-3v12M8 10l13-3"/><ellipse cx="5" cy="18.5" rx="3" ry="2.5"/><ellipse cx="18" cy="15.5" rx="3" ry="2.5"/></symbol>
+<symbol id="keys" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M9 5v15m6-15v15M9 5v8m6-8v8"/><path stroke-width="4" d="M9 6v6m6-6v6"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+</svg>
+<header><div class="wrap bar">
+<h1><svg width="38" height="38" viewBox="0 0 38 38" aria-hidden="true">
+<rect x="1" y="3" width="36" height="32" rx="7" fill="var(--accent)"/>
+<path d="M10 4v30M19 4v30M28 4v30" stroke="white" stroke-width="1.5"/>
+<path d="M10 3v18M19 3v18" stroke="white" stroke-width="5"/>
+</svg>Piano Line</h1>
+<div class="actions">
+<button id="libraryButton" aria-haspopup="dialog" aria-controls="libraryDialog"><svg><use href="#booksIcon"/></svg>Library</button>
+<button id="openXML" title="Open MusicXML" aria-label="Open MusicXML"><svg><use href="#folder"/></svg><span>Open<span class="long-label"> MusicXML</span></span></button>
+<input type="file" id="fileXML" accept=".musicxml,.xml,.mxl,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml,application/xml,text/xml" hidden>
+<button id="demo"><svg><use href="#play"/></svg><span>Play demo</span></button>
+<button id="listen" title="Transcribe your piano playing"><svg><use href="#mic"/></svg><span>Record</span></button>
+<div class="follow-actions">
+<button id="follow" title="Practice from the first visible row without recording"><svg><use href="#mic"/></svg><span>Practice</span></button>
+<select id="followMode" aria-label="Practice mode" title="Adaptive keeps moving at your pace. Fixed keeps tempo. Wait holds each note or chord until you play it."><option value="adaptive">Adaptive</option><option value="fixed">Fixed</option><option value="wait">Wait</option></select>
+<select id="practiceHand" aria-label="Practice hand" title="Practice hand"><option value="0">Both hands</option><option value="1">Right hand</option><option value="2">Left hand</option></select>
+</div>
+<button id="settings" aria-label="Settings" title="Settings"><svg><use href="#controls"/></svg></button>
+</div></div></header>
+<main class="wrap">
+<div id="alert" role="alert" hidden></div>
+<div id="libraryWarning" role="alert" hidden></div>
+<section class="top">
+<div class="score">
+<div class="row tools"><h2><svg><use href="#music"/></svg>Grand staff</h2><span id="status" role="status" data-mode="idle">Ready</span>
+<span id="currentScore" hidden></span><span class="edit-hint">Double-click a bar to edit</span>
+<div class="score-controls">
+<select id="key" aria-label="Key signature"></select>
+<select id="meter" aria-label="Time signature"><option>4/4</option><option>3/4</option><option>2/4</option></select>
+<button id="tempo" title="Tempo settings">♩ = 96</button>
+<select id="density" aria-label="Measures per row" title="Measures per row">
+<option value="1">1 bar</option><option value="2">2 bars</option><option value="3">3 bars</option>
+<option value="4" selected>4 bars</option><option value="5">5 bars</option><option value="6">6 bars</option>
+</select>
+<div class="range"><button id="back" aria-label="Earlier measures">‹</button><span id="measure"></span><button id="forward" aria-label="Later measures">›</button></div>
+</div></div>
+<div id="staff" tabindex="0" role="region" aria-label="Grand staff"></div>
+<div id="practice" hidden>
+<div class="practice-readout"><strong id="practiceInfo"></strong><span id="practiceTiming" role="status"></span></div>
+<button id="skipPractice" hidden title="Move to the next note or chord">Skip</button>
+<button id="showLegend" aria-haspopup="dialog" aria-controls="feedbackLegend">Feedback legend</button>
+<button id="clearPractice">Clear feedback</button>
+</div>
+<div class="transport">
+<button id="replay"><svg><use href="#play"/></svg><span>Playback</span></button>
+<div class="scrub"><output id="elapsed">0:00</output><input id="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="Playback position"><output id="total">0:00</output></div>
+<button id="print"><svg><use href="#printIcon"/></svg>Print</button>
+<button id="save"><svg><use href="#saveIcon"/></svg><span>Save PDF</span></button>
+<button id="saveXML" aria-label="Save MusicXML" title="Save an editable MusicXML score"><svg><use href="#saveIcon"/></svg><span><span class="save-word">Save </span>MusicXML</span></button>
+<button id="exportButton" aria-haspopup="dialog" aria-controls="exportDialog"><svg><use href="#shareIcon"/></svg>Export</button>
+</div>
+</div>
+</section>
+<section class="piano">
+<div id="keyboard" role="group" aria-label="88-key piano from A0 to C8"></div>
+</section>
+<footer><svg><use href="#lock"/></svg>Audio stays on your device <span class="release">Piano Line 1.0</span></footer>
+</main>
+<dialog id="libraryDialog" aria-labelledby="libraryTitle">
+  <div class="sheet-heading">
+    <h2 id="libraryTitle"><svg><use href="#booksIcon"/></svg>Library</h2>
+    <span id="libraryCount"></span>
+    <button class="close-sheet" aria-label="Close library" autofocus>×</button>
+  </div>
+  <div class="library-tools">
+    <label><svg><use href="#searchIcon"/></svg><input id="librarySearch" aria-label="Search library" type="search" autocomplete="off" placeholder="Search scores"></label>
+    <button id="libraryImport" title="Open MusicXML from a file"><svg><use href="#folder"/></svg>Open file</button>
+  </div>
+  <div id="libraryList" role="list" aria-label="Scores and recordings"></div>
+  <p id="libraryNote" role="status"></p>
+</dialog>
+<dialog id="manageDialog" aria-labelledby="manageTitle">
+  <form id="manageForm">
+    <div class="sheet-heading"><h2 id="manageTitle"></h2></div>
+    <p id="manageInfo"></p>
+    <input id="libraryName" type="text" aria-label="Score name" autocomplete="off" maxlength="120">
+    <p id="manageError" role="alert" hidden></p>
+    <div class="sheet-actions">
+      <button id="manageCancel" type="button">Cancel</button>
+      <button id="manageConfirm" type="submit"></button>
+    </div>
+  </form>
+</dialog>
+<dialog id="exportDialog" aria-labelledby="exportTitle">
+  <div class="sheet-heading">
+    <h2 id="exportTitle"><svg><use href="#shareIcon"/></svg>Export score</h2>
+    <button class="close-sheet" aria-label="Close export" autofocus>×</button>
+  </div>
+  <p id="exportName"></p>
+  <div class="format-picker" role="group" aria-label="File format">
+    <button id="formatXML" aria-pressed="true">MusicXML<small>Editable notes</small></button>
+    <button id="formatPDF" aria-pressed="false">PDF<small>Sheet music</small></button>
+  </div>
+  <p id="exportInfo" role="status"></p>
+  <div class="sheet-actions">
+    <button id="printScore"><svg><use href="#printIcon"/></svg>Print</button>
+    <button id="downloadFile"><svg><use href="#saveIcon"/></svg>Save file</button>
+    <button id="shareFile" hidden><svg><use href="#shareIcon"/></svg>Share</button>
+  </div>
+</dialog>
+<dialog id="feedbackLegend" aria-labelledby="legendTitle">
+<form method="dialog">
+<div class="row"><h2 id="legendTitle">Practice feedback</h2><button aria-label="Close legend" title="Close">×</button></div>
+<div class="legend">
+<span class="expected"><b>Blue</b>Note or chord to play</span>
+<span class="correct"><b>Green</b>Pitch matched</span>
+<span class="wrong"><b>Red</b>Possible extra or different pitch</span>
+<span class="timing"><b>Orange</b>← Early · Late →</span>
+<span class="skipped"><b>Purple</b>Skipped with the Skip button</span>
+<span class="uncertain"><b>Gray</b>Unclear or unheard, no judgment</span>
+</div>
+<p>Tap an arrow to see the approximate timing difference for that beat. Wait mode gives you unlimited time.</p>
+</form>
+</dialog>
+<dialog id="calibrate" aria-labelledby="setupTitle">
+<div class="row"><h2 id="setupTitle"><svg><use href="#keys"/></svg>Calibrate piano</h2><button aria-label="Close calibration" id="calClose">×</button></div>
+<div id="calConfig">
+<p>Put your device where you usually play. Use a normal touch and keep the sustain pedal up.</p>
+<div class="profileHeader"><label for="pianoName">Piano name</label><button id="newProfile">New piano</button></div>
+<input id="pianoName" type="text" maxlength="48" autocomplete="off" placeholder="My piano">
+<label for="calRange">Keys to play</label>
+<select id="calRange">
+<option value="quick">Quick setup · 3 keys</option>
+<option value="middle">Middle range · 34 keys</option>
+<option value="full">Full keyboard · 88 keys</option>
+</select>
+</div>
+<div id="calGuide">
+<small id="calCaption">First key</small>
+<div id="calStaff" role="img"></div>
+<div id="calKeyboard" aria-hidden="true"></div>
+<strong id="calHint"></strong>
+</div>
+<progress hidden id="calProgress" aria-label="Calibration progress" max="3" value="0"></progress>
+<p role="status" id="calMessage"></p>
+<div class="calButtons">
+<button id="calLearn"><svg><use href="#mic"/></svg><span>Start calibration</span></button>
+<button id="calSkip" hidden>Skip key</button><button id="calStop" hidden>Stop</button>
+<button id="calDone" hidden>Done</button>
+</div>
+<div id="profileTools">
+<button id="calReset">Delete profile</button>
+<button id="calTest">Test my piano</button>
+</div>
+<p class="privacy">Calibration saves tuning and key measurements in this browser. Both recognition models can use them.</p>
+</dialog>
+<dialog id="soundTest" aria-labelledby="chordTitle">
+<div class="row"><h2 id="chordTitle">Chord test results</h2><button id="chordClose" aria-label="Close results">×</button></div>
+<p id="chordSource"></p>
+<div class="testScroll" tabindex="0" role="region" aria-label="All test results">
+<table id="chordTable">
+<thead><tr><th scope="col">Test</th><th scope="col">Played</th><th id="modelOne" scope="col"></th><th id="modelTwo" scope="col"></th></tr></thead>
+<tbody id="chordRows"></tbody>
+</table>
+</div>
+<p class="testFootnote">An exact match requires every pitch with no extra strikes. Passage timing must be within 70 ms per strike. Note lengths are excluded.</p>
+</dialog>
+<dialog id="profileTest" aria-labelledby="profileTestTitle">
+<div class="row"><h2 id="profileTestTitle">Test my piano</h2><button id="labClose" aria-label="Close comparison">×</button></div>
+<p id="labSource"></p>
+<p id="labResult" role="status"></p>
+<div id="modelResults"></div>
+<div class="labActions"><button id="labRecord">Record 10 seconds</button><button id="labLoad">Open audio</button></div>
+<input type="file" hidden id="labFile" accept="audio/*,.mov,.mp4">
+<p>Audio stays on this device. Testing leaves your score unchanged.</p>
+</dialog>
+<dialog id="prefs">
+<form method="dialog" novalidate>
+<div class="row"><h2>Settings</h2><button aria-label="Close settings">×</button></div>
+<div class="tempo-edit">
+<label for="bpm" id="tempoLabel">Playback tempo</label>
+<div><button type="button" id="slower" aria-label="Reduce tempo by 5 BPM">−</button>
+<input id="bpm" type="number" min="40" max="240" value="96" step="1" aria-describedby="tempoHelp"> BPM
+<button type="button" id="faster" aria-label="Increase tempo by 5 BPM">+</button></div>
+</div>
+<p id="tempoHelp"></p>
+<label>Show note names<input id="labels" type="checkbox"></label>
+<label>Hand split<select id="split"><option value="55">G3</option><option selected value="60">Middle C</option><option value="65">F4</option></select></label>
+<label>Reference pitch<select id="reference"><option value="432">A4 = 432 Hz</option><option selected value="440">A4 = 440 Hz</option><option value="442">A4 = 442 Hz</option></select></label>
+<label>Auto-detect tempo<input id="auto" type="checkbox" checked></label>
+<h3>Piano recognition</h3>
+<label>Model<select id="engine" aria-describedby="modelHelp">
+<option value="general-1">General Piano Model 1</option>
+<option value="general-2">General Piano Model 2</option>
+</select></label>
+<p id="modelHelp"></p>
+<label>Sensitivity<select id="sensitivity"><option value=".018">Low</option><option selected value=".008">Medium</option><option value=".003">High</option></select></label>
+<div class="chord-test">
+<button type="button" id="test" aria-describedby="testHelp"><svg><use href="#play"/></svg><span>Test chord</span></button>
+<button type="button" id="result" aria-live="polite" aria-haspopup="dialog" aria-controls="soundTest" hidden></button>
+</div>
+<p id="testHelp">Compare both models on Steinway samples without calibration.</p>
+<div class="profile-control">
+<label>Piano profile<select id="profileSource"><option value="">No calibration</option></select></label>
+<p id="profileStatus"></p>
+<button id="pianoSetup" type="button">Calibrate my piano</button>
+</div>
+</form></dialog>
+<dialog id="barEditor" aria-labelledby="barTitle" aria-describedby="barHint">
+  <div class="edit-head">
+    <div class="edit-title"><h2 id="barTitle">Edit bar</h2><span id="editSource"></span></div>
+    <div class="edit-history">
+      <button id="editUndo" title="Undo (⌘/Ctrl Z)" aria-label="Undo">↶</button>
+      <button id="editRedo" title="Redo (⌘/Ctrl Shift Z)" aria-label="Redo">↷</button>
+    </div>
+    <button id="editListen"><svg><use href="#play"/></svg><span>Play bar</span></button>
+    <button id="editClose" aria-label="Close editor" title="Cancel changes">×</button>
+  </div>
+  <div class="edit-body">
+    <div class="edit-score" tabindex="0" aria-label="Enlarged grand staff">
+      <div id="barCanvas"></div>
+    </div>
+    <div class="edit-selection">
+      <button id="editPrevious" aria-label="Previous note" title="Previous note (←)">‹</button>
+      <button id="editNext" aria-label="Next note" title="Next note (→)">›</button>
+      <div id="editPitches" role="group" aria-label="Notes at the selected beat"></div>
+      <span id="editPosition"></span>
+    </div>
+    <div class="edit-tools">
+      <div class="edit-set" role="group" aria-label="Move pitch">
+        <button data-step="-7" aria-label="Octave down" title="Octave down (Shift ↓)">−8ve</button>
+        <button data-step="-1" aria-label="Move pitch down" title="Move down a staff step (↓)">↓</button>
+        <button data-step="1" aria-label="Move pitch up" title="Move up a staff step (↑)">↑</button>
+        <button data-step="7" aria-label="Octave up" title="Octave up (Shift ↑)">+8ve</button>
+      </div>
+      <div class="edit-set" role="group" aria-label="Accidental">
+        <button data-alter="-2" aria-label="Double flat" title="Double flat">𝄫</button>
+        <button data-alter="-1" aria-label="Flat" title="Flat">♭</button>
+        <button data-alter="0" aria-label="Natural" title="Natural">♮</button>
+        <button data-alter="1" aria-label="Sharp" title="Sharp">♯</button>
+        <button data-alter="2" aria-label="Double sharp" title="Double sharp">𝄪</button>
+      </div>
+      <div class="edit-set edit-rhythm" role="group" aria-label="Rhythm">
+        <button id="editSplit" aria-describedby="editLength splitHint">Split</button>
+        <button id="editMerge" aria-describedby="editLength mergeHint">Merge with previous</button>
+      </div>
+      <div class="pitch-actions">
+        <button id="editAdd" title="Add a pitch on the same beat"><span aria-hidden="true">+</span>Add pitch</button>
+        <button id="editDelete" title="Delete selected pitch (Delete)">Delete pitch</button>
+      </div>
+    </div>
+    <div class="rhythm-summary">
+      <strong id="editLength"></strong>
+      <span id="splitHint"></span>
+      <span id="mergeHint"></span>
+      <button id="editTieBack" hidden>Tie to previous</button>
+    </div>
+    <details id="editMarks" open>
+      <summary>Markings</summary>
+      <div class="edit-symbols" role="group" aria-label="Musical symbols">
+        <button data-sign="staccato"><i>•</i>Staccato</button>
+        <button data-sign="tenuto"><i>–</i>Tenuto</button>
+        <button data-sign="accent"><i>›</i>Accent</button>
+        <button data-sign="strong-accent"><i>∧</i>Marcato</button>
+        <button data-sign="fermata"><i>𝄐</i>Fermata</button>
+        <button data-sign="trill-mark"><i>tr</i>Trill</button>
+        <button data-sign="slur" title="Slur to the next note"><i>⌒</i>Slur</button>
+        <button data-sign="tie" title="Tie to the next matching pitch"><i>⌣</i>Tie</button>
+        <button data-sign="staccatissimo">Staccatissimo</button>
+        <button data-sign="arpeggiate">Arpeggio</button>
+      </div>
+      <div class="edit-fields">
+        <label>Dynamics<select id="editDynamic"><option value="">None</option></select></label>
+        <label>Finger<select id="editFinger"><option value="">None</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+        <label class="edit-custom">Text or symbol<input type="text" id="editText" maxlength="48" placeholder="e.g. dolce, ★"></label>
+        <button id="editWord">Add</button>
+      </div>
+      <div id="editWords"></div>
+    </details>
+    <p id="barHint">Drag a note or use ↑ ↓. Use ← → to change beats. <span id="accidentalHint"></span></p>
+    <div id="editError" role="alert" hidden></div>
+  </div>
+  <div class="edit-footer">
+    <span id="editStatus" role="status"></span>
+    <button id="editCancel">Cancel</button>
+    <button id="editApply">Apply changes</button>
+  </div>
+</dialog>
+<div id="paper"></div>
+<script src="vendor/pdf-lib.min.js?v=0f9a5cad0794"></script>
+<script src="vendor/vexflow-bravura.js?v=d632111c9dc0"></script>
+<script src="vendor/fflate.js?v=c3b34f2e9f5e"></script>
+<script src="harmony.js?v=97559bdef697"></script>
+<script src="rhythm.js?v=0a749da399a9"></script>
+<script src="interpretation.js?v=69a997d73f4f"></script>
+<script src="notation.js?v=459c9481afc9"></script>
+<script src="score.js?v=d96a8626c0f4"></script>
+<script src="piano-test.js?v=202714d2d6c8"></script>
+<script src="models/general-1.js?v=aa5bc0f301ce"></script>
+<script src="models/general-2.js?v=223be977b485"></script>
+<script src="recognizer.js?v=a933c3a8173c" id="recognizerScript"></script>
+<script src="voice.js?v=0ec4fd6940b6"></script>
+<script src="app.js?v=17fafd6782c9"></script>
+<script src="playback.js?v=355e25cfb744"></script>
+<script src="musicxml.js?v=9d197bc2ef5c"></script>
+<script src="export.js?v=7230672f5ea4"></script>
+<script src="import.js?v=9db92a61e7c1"></script>
+<script src="follower.js?v=bad516baccba"></script>
+<script src="follow.js?v=3923b53a2b9c"></script>
+<script src="piano-profile.js?v=29b670c9ab2b"></script>
+<script src="calibration.js?v=1ae6c4a01bbf"></script>
+<script src="sound-test.js?v=a9cad22a3037"></script>
+<script src="edit-score.js?v=749347c778f9"></script>
+<script src="edit-rhythm.js?v=7fea1d51923b"></script>
+<script src="editor.js?v=13dfbf549efb"></script>
+<script src="library.js?v=079aaeb9edc2"></script>
+</body></html>

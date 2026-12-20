@@ -1,0 +1,263 @@
+'use strict';
+const signatures=['Cb','Gb','Db','Ab','Eb','Bb','F','C','G','D','A','E','B','F#','C#'];
+const minors=['Ab','Eb','Bb','F','C','G','D','A','E','B','F#','C#','G#','D#','A#'];
+const symbols=s=>s.replaceAll('#','♯').replaceAll('b','♭');
+function spelling(n,key){
+  const fifths=signatures.indexOf(key)-7;
+  const flat=['C','Db','D','Eb','E','F','Gb','G','Ab','A','Bb','B'];
+  const sharp=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+  let letter=(fifths<0?flat:sharp)[n%12], oct=Math.floor(n/12)-1;
+  if(fifths<=-6 && letter==='B'){letter='Cb';oct++}
+  if(fifths===-7 && letter==='E')letter='Fb';
+  if(fifths>=6 && letter==='F')letter='E#';
+  if(fifths===7 && letter==='C'){letter='B#';oct--}
+  return [letter,oct];
+}
+const scoreName=(n,key)=>symbols(spelling(n,key).join(''));
+function chordName(chord,key){
+  const pc=n=>symbols(spelling(n+60,key)[0]);
+  return pc(chord.root)+chord.suffix+(chord.bass===chord.root?'':'/'+pc(chord.bass));
+}
+function noteLabel(notes,key,chord=identifyChord(notes)){
+  if(!notes.length)return '';
+  if(notes.length===1)return scoreName(notes[0],key);
+  return chord?chordName(chord,key):notes.length+' keys';
+}
+const lengths={16:'w',12:'h',8:'h',6:'q',4:'q',3:'8',2:'8',1:'16'};
+const visibleRows=3;
+document.documentElement.style.setProperty('--visible-rows',visibleRows);
+let imported=null;
+let firstRow=0, lastScore='', layout='', scoreBars=[], perRow=4;
+// Read only committed values. A partially typed BPM must never affect timing.
+let tempoBpm=96;
+function setTempoValue(bpm){
+  tempoBpm=Number(bpm);
+  $('bpm').value=tempoBpm;
+}
+function automaticTempo(){
+  return mode==='live' && $('auto').checked;
+}
+function scoreTempo(){
+  return (automaticTempo() && estimateTempo(events)) || tempoBpm;
+}
+
+function recording(){
+  return ['live','demo','test','loading','pending','follow','connecting'].includes(mode);
+}
+function rowPosition(){
+  const host=$('staff');
+  firstRow=Math.round(host.scrollTop/(host.clientHeight/visibleRows));
+  $('back').disabled=firstRow===0;
+  $('forward').disabled=firstRow+visibleRows>=host.childElementCount;
+  $('measure').textContent=(firstRow*perRow+1)+'–'+(firstRow+visibleRows)*perRow;
+}
+function outgoingTies(bar){
+  const next=bar?.[0];
+  return next?.event?.continued??next?.tied;
+}
+function goToRow(number,animate=true){
+  const host=$('staff');
+  host.scrollTo({top:number*host.clientHeight/visibleRows,
+    behavior:animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches?'smooth':'instant'});
+  rowPosition();
+}
+function drawStaff(){
+  const key=$('key').value, beats=parseInt($('meter').value), split=+$('split').value;
+  const bpm=scoreTempo();
+  $('tempo').textContent='♩ = '+bpm+(automaticTempo()?' auto':'');
+  const host=$('staff'), width=host.clientWidth, height=host.clientHeight/visibleRows;
+  if(!width||!height)return;
+  const latest=events.at(-1);
+  const ringingTick=mode==='live'&&latest?.ends&&sounding.length?Math.round(time*bpm/15):0;
+  const format=[width,height,key,beats,split,$('density').value,$('labels').checked].join('|');
+  const token=[format,bpm,events.length,latest&&Math.round((latest.end-latest.start)*(latest.tempo??bpm)/15),
+    current,mode,dynamic(latest?.db),ringingTick,latest?.ends&&sounding.join()].join('|');
+  if(token===lastScore)return;
+  const reset=layout!==format || !lastScore;
+  const previousBar=firstRow*perRow;
+  const oldLength=scoreBars.length;
+  scoreBars=imported?.bars??quantize(events,bpm,beats);
+  perRow=+$('density').value;
+  const lastBar=scoreBars.at(-1);
+  const full=!imported&&lastBar?.reduce((sum,n)=>sum+n.size,0)===beats*4;
+  const completed=scoreBars.length-(lastBar&&!full?1:0);
+  const rows=Math.max(visibleRows,Math.floor(completed/perRow)+1);
+  const previousRows=host.childElementCount;
+  while(host.childElementCount>rows)host.lastElementChild.remove();
+  // Earlier rows stay in the scroll area. Only the tail changes as a
+  // note grows or the following attack establishes its duration.
+  const from=reset?0:Math.max(0,Math.floor((Math.min(oldLength,scoreBars.length)-2)/perRow));
+  for(let number=from;number<rows;number++){
+    let row=host.children[number];
+    if(!row){
+      row=document.createElement('div');
+      row.className='system';
+      row.dataset.row=number;
+      host.append(row);
+    }
+    const first=number*perRow;
+    const shown=Array.from({length:perRow},(_,i)=>scoreBars[first+i]||[]);
+    const active=imported||$('staff').classList.contains('playing')||current===null||mode==='paused'?-1:scoreBars.length-1-first;
+    const tieOut=outgoingTies(scoreBars[first+perRow]);
+    const signature=JSON.stringify([format,active,tieOut,shown]);
+    if(row.signature!==signature){
+      engrave(row,shown,{width,height,key,beats,split,active,first,tieOut});
+      row.signature=signature;
+    }
+  }
+  if(['live','demo','test'].includes(mode)&&(reset||rows!==previousRows))goToRow(rows-visibleRows,!reset);
+  else if(reset)goToRow(Math.floor(previousBar/perRow),false);
+  rowPosition();
+  host.setAttribute('aria-label','Grand staff, '+scoreBars.length+' measures, '+bpm+' beats per minute');
+  layout=format;
+  lastScore=token;
+  if(typeof redrawPractice==='function')redrawPractice();
+}
+function engrave(host,shown,{width,height,key,beats,split,active=-1,first=0,tieOut=false}){
+  const V=Vex.Flow;
+  // Both systems have identical, fixed geometry, independent of pitch
+  // extremes, accidental count and the number of attacks so far.
+  const scale=Math.min(height/244,width/(150+Math.abs(signatures.indexOf(key)-7)*11+shown.length*215));
+  const header=92+Math.abs(signatures.indexOf(key)-7)*11;
+  const measureWidth=(width/scale-50-header)/shown.length;
+  const extraTop=(height/scale-244)/2+4;
+  host.replaceChildren();
+  host.anchors=[];
+  host.heads=[];
+  const renderer=new V.Renderer(host,V.Renderer.Backends.SVG);
+  renderer.resize(width,height);
+  const ctx=renderer.getContext();
+  ctx.scale(scale,scale);
+  ctx.setFillStyle(ink).setStrokeStyle(ink);
+  let x=46, previous=[null,null], lastMark='';
+  const text=(value,cx,y,color,size=13,italic=false)=>{
+    ctx.save();
+    ctx.setFont(italic?'Georgia':'Arial',size,italic?'bold':'normal',italic?'italic':'normal');
+    ctx.setFillStyle(color);
+    ctx.fillText(value,cx-ctx.measureText(value).width/2,y);
+    ctx.restore();
+  };
+  const links={ties:new Map(),slurs:new Map()};
+  shown.forEach((bar,index)=>{
+    const xml=!!bar.groups;
+    const barKey=bar.key||imported?.bars.at(-1).key||key,barMeter=bar.meter||imported?.bars.at(-1).meter||beats+'/4';
+    if(!index)text(String(first+1),46,extraTop+16,gray,10);
+    const w=measureWidth+(index?0:header);
+    const staves=['treble','bass'].map((clef,hand)=>{
+      const stave=new V.Stave(x,extraTop+hand*105,w);
+      if(!index)stave.addClef(clef);
+      if(!index||xml&&shown[index-1].key!==barKey)stave.addKeySignature(barKey);
+      if(!index||xml&&shown[index-1].meter!==barMeter)stave.addTimeSignature(barMeter);
+      return stave;
+    });
+    const startX=Math.max(...staves.map(s=>s.getNoteStartX()));
+    staves.forEach((stave,hand)=>{
+      stave.setNoteStartX(startX).setContext(ctx).draw();
+      if(!index)text(hand?'LH':'RH',11,extraTop+64+105*hand,gray,9);
+    });
+    const connect=type=>new V.StaveConnector(...staves).setType(type).setContext(ctx).draw();
+    if(!index){connect('brace');connect('singleLeft')}
+    connect('singleRight');
+    if(xml){
+      drawImportedMeasure({bar,staves,ctx,x,w,startX,host,scale,text,extraTop,links});
+      x+=w;
+      return;
+    }
+    if(!bar.length){x+=w;return}
+    const voices=[],beams=[],parts=[];
+    staves.forEach((stave,hand)=>{
+      const clef=hand?'bass':'treble';
+      const part=bar.map(({size,event:e,tied},j)=>{
+        const ns=(e?.notes||[]).filter(n=>hand?n<split:n>=split);
+        const rest=!ns.length;
+        const keys=rest?[hand?'d/3':'b/4']:ns.map(n=>spelling(n,key).join('/').toLowerCase());
+        const dotted=[3,6,12].includes(size);
+        const note=new V.StaveNote({clef,keys,duration:lengths[size]+(dotted?'d':'')+(rest?'r':''),auto_stem:true});
+        if(dotted)V.Dot.buildAndAttach([note],{all:true});
+        if(!rest&&!tied&&(e.short||e.accent)&&(!hand||e.notes.at(-1)<split)){
+          const art=new V.Articulation(e.short?'a.':'a>').setPosition(hand?V.Modifier.Position.BELOW:V.Modifier.Position.ABOVE);
+          note.addModifier(art);
+        }
+        if(!rest&&index===active&&j===bar.length-1)
+          note.setStyle({fillStyle:coral,strokeStyle:coral});
+        return {note,ns,e,tied};
+      });
+      parts.push(part);
+      const notes=part.map(p=>p.note);
+      const voice=new V.Voice({num_beats:beats,beat_value:4}).setStrict(false).addTickables(notes);
+      V.Accidental.applyAccidentals([voice],key);
+      beams.push(...V.Beam.generateBeams(notes,{groups:[new V.Fraction(1,4)]}));
+      voices.push(voice);
+    });
+    const formatter=new V.Formatter();
+    voices.forEach(v=>formatter.joinVoices([v]));
+    formatter.format(voices,x+w-startX-22);
+    // Let VexFlow shape glyphs but anchor both hands to the same time grid.
+    let tick=0;
+    bar.forEach(({size},j)=>{
+      const offset=18+(x+w-startX-36)*tick/(beats*4);
+      for(const part of parts)part[j].note.getTickContext().setX(offset);
+      tick+=size;
+    });
+    voices.forEach((v,i)=>v.draw(ctx,staves[i]));
+    beams.forEach(b=>b.setContext(ctx).draw());
+    parts.forEach((part,hand)=>part.forEach(p=>{
+      const prev=previous[hand];
+      if(p.e?.continued){
+        // Pitch indices can change when one hand adds or drops a key.
+        const ns=p.ns.filter(n=>p.e.continued.includes(n)&&(!prev||prev.ns.includes(n)));
+        if(ns.length){
+          const last_indices=ns.map(n=>p.ns.indexOf(n));
+          const first_indices=prev?ns.map(n=>prev.ns.indexOf(n)):last_indices;
+          new V.StaveTie({first_note:prev?.note,last_note:p.note,first_indices,last_indices}).setContext(ctx).draw();
+        }
+      }else if(prev?.ns.length&&p.ns.length){
+        if(p.tied){
+          const ids=p.ns.map((_,i)=>i);
+          new V.StaveTie({first_note:prev.note,last_note:p.note,first_indices:ids,last_indices:ids}).setContext(ctx).draw();
+        }else if(prev.e.connected&&prev.ns.length===1&&p.ns.length===1&&!p.e.short&&!p.e.accent&&prev.ns.join()!==p.ns.join()){
+          new V.Curve(prev.note,p.note,{y_shift:7,cps:[{x:0,y:9},{x:0,y:9}]}).setContext(ctx).draw();
+        }
+      }
+      if(p.tied&&!prev&&p.ns.length&&!p.e?.continued){
+        const ids=p.ns.map((_,i)=>i);
+        new V.StaveTie({last_note:p.note,last_indices:ids,first_indices:ids}).setContext(ctx).draw();
+      }
+      previous[hand]=p;
+    }));
+    let beatTick=0;
+    bar.forEach(({event:e,tied,size},j)=>{
+      const cx=parts[0][j].note.getAbsoluteX()+6;
+      host.anchors.push({tick:(first+index)*beats*4+beatTick,x:cx*scale});
+      if(e&&!tied)for(const part of parts){
+        const {note,ns}=part[j];
+        ns.forEach((n,k)=>{
+          if(!e.continued?.includes(n))placeHead(host,host.anchors.at(-1).tick,n,note,k,scale);
+        });
+      }
+      beatTick+=size;
+      if(!e)return;
+      if(!tied&&lastMark!==e.mark){text(e.mark,cx,extraTop+119,ink,13,true);lastMark=e.mark}
+      if($('labels').checked&&!tied){
+        const name=noteLabel(e.struck??e.notes,key);
+        text(name,cx,extraTop+16,index===active&&j===bar.length-1?coral:gray,10);
+      }
+    });
+    x+=w;
+  });
+  for(const {note,index} of links.ties.values()){
+    new V.StaveTie({first_note:note,first_indices:[index],last_indices:[index]}).setContext(ctx).draw();
+  }
+  if(tieOut)for(const p of previous){
+    if(!p?.ns.length)continue;
+    const ids=p.ns.map((_,i)=>i).filter(i=>!Array.isArray(tieOut)||tieOut.includes(p.ns[i]));
+    if(!ids.length)continue;
+    new V.StaveTie({first_note:p.note,first_indices:ids,last_indices:ids}).setContext(ctx).draw();
+  }
+}
+
+// Keep overlay geometry separate from the notation and the exported score.
+function placeHead(host,tick,midi,note,index,scale){
+  const x=note.getNoteHeadBeginX()+6;
+  host.heads.push({tick,midi,x:x*scale,y:note.getYs()[index]*scale,scale});
+}

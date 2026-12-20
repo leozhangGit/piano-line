@@ -1,0 +1,129 @@
+/* The score itself is the entry point. The hit areas do not touch the SVG
+   so print and PDF output never contain editing controls. */
+.edit-hint{font-size:12px;color:#74757e;white-space:nowrap}
+.bar-hit,.edit-hit{position:absolute;background:transparent;border:0;box-shadow:none;padding:0;border-radius:5px}
+.bar-hit{top:1%;height:98%;touch-action:pan-y pinch-zoom}
+.bar-hit:active,.edit-hit:active{transform:none}
+.bar-hit:focus-visible,.bar-hit:active{background:#2766ca0a;box-shadow:inset 0 0 0 1px #2966c942}
+@media(hover:hover){
+  .bar-hit:hover{background:#2766ca0a;box-shadow:inset 0 0 0 1px #2966c942}
+}
+.score:has(#status:not([data-mode=paused])) :is(.edit-hint,.bar-hit),
+.score:has(#staff.playing) .edit-hint{display:none}
+.practice-mark{z-index:1}
+@media(max-width:540px){.edit-hint{display:none}}
+#barEditor{width:min(960px,96vw);max-width:none;max-height:94dvh;overflow:hidden;padding:0;box-shadow:0 16px 74px #14203630}
+#barEditor[open]{display:flex;flex-direction:column}
+#barEditor::backdrop{background:#151e303d;backdrop-filter:blur(3px)}
+#barEditor button:not(.edit-hit){height:36px;padding:0 12px;border-radius:9px;font-size:13px;gap:6px;white-space:nowrap}
+#barEditor button:disabled{opacity:.43;cursor:default;transform:none}
+#barEditor button[aria-pressed=true]:not(.edit-hit),#editListen{color:#194fa8;background:#ecf3ff;border-color:#c2d7f9}
+#barEditor button[aria-pressed=true]:not(.edit-hit):hover,#editListen:hover{background:#e2edff}
+.edit-head,.edit-footer,.edit-history,.edit-selection,.edit-tools,.edit-set,.edit-symbols,.edit-fields,#editPitches,#editWords{display:flex;align-items:center;gap:9px}
+.edit-head,.edit-footer{padding:15px 22px;flex:none}
+.edit-head{border-bottom:1px solid var(--line)}
+.edit-title{min-width:0;flex:1}
+#barTitle{letter-spacing:-.6px;font-size:20px}
+#editSource,#editPosition,#editStatus,#barHint{font-size:12px;color:#676974;line-height:1.45}
+#editSource{display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;margin-top:2px}
+.edit-history{gap:5px}
+#barEditor .edit-history button,#barEditor #editClose,#barEditor .edit-selection>button{font-size:21px;width:36px;padding:0;flex:none}
+#barEditor #editClose{border-color:transparent;box-shadow:none;font-size:24px;color:#656674}
+.edit-body{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 22px 14px}
+.edit-score{overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:#c9cfda transparent;padding:6px 0;overscroll-behavior-x:contain}
+#barCanvas{position:relative;isolation:isolate;margin:auto}
+#barCanvas svg{display:block;pointer-events:none}
+#barCanvas .selected-time{position:absolute;top:2%;bottom:2%;z-index:-1;width:26px;border-radius:6px;background:#2068cf12;border:1px solid #2762be1f;transform:translateX(-50%)}
+.edit-hit{border-radius:50%;touch-action:pan-x;cursor:ns-resize}
+.pitch-ghost{position:absolute;pointer-events:none;transform:translate(-50%,-50%);width:18px;height:13px;background:#195ec7;border-radius:50%;box-shadow:0 0 0 3px #ffffffc7}
+.pitch-ghost span{position:absolute;left:23px;top:-6px;background:#174f9e;color:white;border-radius:5px;font-size:13px;line-height:24px;padding:0 7px}
+.pitch-ghost.flip span{left:auto;right:23px}
+#barCanvas .edit-hit:hover{background:#2157d21c}
+#barCanvas .edit-hit[aria-pressed=true]{background:#1b63d82b;box-shadow:inset 0 0 0 2px #2264ccea}
+.edit-selection{padding:10px 12px;background:#f4f6fa;border-radius:12px;gap:6px}
+#editPitches{flex-wrap:wrap;gap:5px;margin-left:6px}
+#editPitches button{box-shadow:none}
+#editPitches small{font-size:10px;color:inherit;opacity:.7}
+#editPosition{margin-left:auto;font-variant-numeric:tabular-nums;text-align:right}
+.edit-tools{padding:12px 0 8px;gap:10px;flex-wrap:wrap;justify-content:space-between}
+.edit-set{gap:0}
+#barEditor .edit-set button:not(.edit-hit){border-radius:0;min-width:44px;height:38px}
+#barEditor .edit-set button+button{margin-left:-1px}
+#barEditor .edit-set button:first-child{border-radius:9px 0 0 9px}
+#barEditor .edit-set button:last-child{border-radius:0 9px 9px 0}
+#barEditor .edit-set button:is([data-step="1"],[data-step="-1"],[data-alter]):not(.edit-hit){font-size:21px}
+#barEditor [data-alter]:not(.edit-hit){font-family:Georgia,'Apple Symbols','Segoe UI Symbol','Noto Music',serif}
+#barEditor .edit-set button:is([data-alter="-2"],[data-alter="2"]):not(.edit-hit){font-size:27px;padding-inline:6px}
+.pitch-actions{display:flex;gap:7px}
+#editAdd,.edit-rhythm button{color:#1b509b}
+#barEditor .edit-rhythm button:not(.edit-hit),#barEditor .pitch-actions button{padding-inline:10px}
+.rhythm-summary{display:flex;align-items:center;flex-wrap:wrap;gap:3px 12px;line-height:1.5;font-size:12px;color:#636773;margin:0 0 10px}
+#editLength{color:#393f4c;font-weight:600}
+#barEditor #editTieBack{height:26px;padding:0 9px;font-size:12px;color:#1b509b}
+#editTieBack[hidden]{display:none}
+#editAdd span{font-size:20px}
+#editDelete{color:#b23825}
+#editMarks{border-top:1px solid var(--line)}
+#editMarks summary{cursor:pointer;font-size:13px;font-weight:600;padding:12px 0;color:#44464f}
+.edit-symbols{flex-wrap:wrap;gap:6px}
+#barEditor .edit-symbols button:not(.edit-hit){font-size:12px;height:32px;box-shadow:none;padding:0 9px;font-weight:500}
+.edit-symbols i{font:bold italic 16px Georgia,serif}
+.edit-symbols i:first-child{line-height:1}
+.edit-fields{flex-wrap:wrap;margin:12px 0 0;align-items:end}
+.edit-fields label{display:grid;gap:4px;font-size:12px;color:#60636c;font-weight:550}
+.edit-fields input,.edit-fields select{height:36px;background:white;border-radius:8px;color:var(--ink);border:1px solid #dededb;font:inherit;font-size:14px;padding:0 10px;min-width:0;max-width:100%}
+.edit-fields input{width:100%}
+.edit-fields select{min-width:87px}
+.edit-custom{flex:1;min-width:124px}
+#editWords{flex-wrap:wrap}
+#barEditor #editWords button{margin-top:8px;height:26px;font-size:12px;max-width:100%;text-overflow:ellipsis;overflow:hidden;background:#f7f7f5;color:#555962}
+#barHint{margin:12px 0 0}
+#editError{font-size:13px;color:#aa3623;margin-top:8px}
+.edit-footer{border-top:1px solid var(--line);background:#fafaf9}
+#editStatus{margin-right:auto}
+#editApply{background:#e75a3f;border-color:#df5337;color:white}
+#editApply:enabled:hover{background:#d9472d}
+@media(min-width:721px) and (max-height:790px){
+  .edit-head,.edit-footer{padding-block:9px}
+  .edit-body{padding-bottom:8px}
+  #barHint{margin-top:6px}
+  .edit-tools{padding:8px 0 5px}
+  .rhythm-summary{margin-bottom:5px}
+  .edit-selection{padding:6px 10px}
+  #editMarks summary{padding:8px 0}
+  .edit-fields{margin-top:8px}
+}
+@media(min-width:721px) and (max-width:955px){
+  .edit-tools{justify-content:flex-start;gap:8px}
+  #barEditor .edit-set button:not(.edit-hit){min-width:36px;padding-inline:8px}
+}
+@media(max-width:720px){
+  .edit-head,.edit-footer{padding:11px 12px;gap:6px}
+  .edit-body{padding:0 12px 10px}
+  #barTitle{font-size:17px}
+  #editSource{max-width:35vw}
+  #barEditor .edit-head button:not(.edit-hit){height:34px;padding:0 8px;font-size:12px}
+  #barEditor .edit-history button:not(.edit-hit),#barEditor #editClose{font-size:20px;padding:0;width:30px}
+  .edit-tools{gap:8px;padding:10px 0}
+  #barEditor .edit-set button:not(.edit-hit){min-width:35px;padding:0 7px}
+  .edit-rhythm,.pitch-actions{flex:1}
+  #barEditor .edit-rhythm button:not(.edit-hit),#barEditor .pitch-actions button{flex:auto;padding-inline:8px}
+  .rhythm-summary{gap:2px 8px}
+  .edit-selection{padding:8px;flex-wrap:wrap}
+  #editPosition{font-size:11px}
+  #editPitches{margin-left:1px;max-width:100%}
+  #barEditor #editPitches button{padding:0 7px}
+  .edit-fields{gap:6px}
+  .edit-fields select{min-width:72px}
+  .edit-fields input{font-size:16px}
+  #editStatus{font-size:11px}
+}
+@media(max-width:480px){
+  #barEditor{width:100vw;max-height:100dvh;border-radius:14px}
+  .edit-custom{flex-basis:70%}
+  .edit-history{gap:3px}
+  #editListen svg{display:none}
+  .edit-footer{flex-wrap:wrap;justify-content:flex-end}
+  #editStatus{flex:1;min-width:85px}
+  #barEditor .edit-footer button:not(.edit-hit){padding:0 8px}
+}
