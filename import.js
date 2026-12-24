@@ -100,6 +100,30 @@ function musicPitch(note){
     start:ties.includes('start')||ties.includes('continue'),stop:ties.includes('stop')||ties.includes('continue')};
 }
 
+// A backup can put a clef declaration after notes it already affects in
+// another voice. Resolve it once per staff in time order, before engraving.
+function measureClefs(groups,events,active,length){
+  const clefs=active.slice(),clefChanges=[];
+  let i=0;
+  function assignBefore(time){
+    while(i<groups.length&&notationTime(groups[i].at)<time){
+      const g=groups[i++];
+      g.clef=active[g.staff-1];
+    }
+  }
+  for(const event of [...events.values()].sort((a,b)=>a.at-b.at)){
+    const {at,hand,clef}=event,time=notationTime(at);
+    if(active[hand]===clef)continue;
+    assignBefore(time);
+    active[hand]=clef;
+    if(!time)clefs[hand]=clef;
+    // A change exactly at the barline belongs to the following measure.
+    else if(time<notationTime(length))clefChanges.push(event);
+  }
+  assignBefore(Infinity);
+  return {clefs,clefChanges};
+}
+
 // During an edit, keep a map back to the exact MusicXML nodes. Other parts,
 // voice offsets, tuplets and directions never need to be reconstructed.
 function parseMusicXML(xml,filename,source){
@@ -118,7 +142,7 @@ function parseMusicXML(xml,filename,source){
   const clefs=['treble','bass'],octaves=[0,0];
   let key='C',meter='4/4',start=0;
   for(let i=0;i<count;i++){
-    const groups=[],marks=[],words=[],startClefs=clefs.slice(),graces=new Map();
+    const groups=[],marks=[],words=[],clefEvents=new Map(),graces=new Map();
     let length=0;
     measures.forEach((part,p)=>{
       const measure=part[i],state=staffState[p];
@@ -138,8 +162,8 @@ function parseMusicXML(xml,filename,source){
           for(const c of xmlChildren(el,'clef')){
             const hand=selected.length===2?p:Number(c.getAttribute('number')||1)-1;
             if(hand!==0&&hand!==1)continue;
-            clefs[hand]=value(c,'sign')==='F'?'bass':'treble';
-            if(at===0)startClefs[hand]=clefs[hand];
+            const clef=value(c,'sign')==='F'?'bass':'treble';
+            clefEvents.set(hand+'/'+notationTime(at),{at,hand,clef});
           }
           continue;
         }
@@ -205,7 +229,7 @@ function parseMusicXML(xml,filename,source){
         if(!chord||!last||last.staff!==staff||last.voice!==voice){
           const tuplet=el.querySelector('tuplet'),ratio=child(el,'time-modification');
           last={at:onset,size:ticks,staff,voice,divisions:state.divisions,notes:[],type:value(el,'type'),dots:xmlChildren(el,'dot').length,
-            clef:clefs[staff-1],octave:octaves[staff-1],graces:graces.get(lane)||[],
+            octave:octaves[staff-1],graces:graces.get(lane)||[],
             beam:value(el,'beam'),stem:value(el,'stem'),tuple:tuplet?.getAttribute('type'),
             actual:+value(ratio,'actual-notes'),normal:+value(ratio,'normal-notes'),
             signs:[...el.querySelectorAll('articulations > *,fermata,ornaments > trill-mark,arpeggiate')].map(s=>s.localName),
@@ -240,7 +264,8 @@ function parseMusicXML(xml,filename,source){
     if(!length)length=nominal;
     groups.sort((a,b)=>a.at-b.at);
     for(const g of groups)g.notes.sort((a,b)=>a.midi-b.midi);
-    bars.push({start,length,groups,marks,words,key,meter,clefs:startClefs,final:i===count-1});
+    const staffClefs=measureClefs(groups,clefEvents,clefs,length);
+    bars.push({start,length,groups,marks,words,key,meter,...staffClefs,final:i===count-1});
     start+=length;
   }
   if(!attacks.length&&!bars.some(b=>b.groups.length))throw new Error('This score contains no notes or rests.');
@@ -300,6 +325,9 @@ function drawImportedMeasure({bar,staves,ctx,x,w,startX,host,scale,text,label,li
   for(const staff of [1,2]){
     if(bar.words.length)hands.push(ctx.openGroup('written-hand'));
     const stave=staves[staff-1];
+    for(const {hand,at,clef,offset} of layout.changes){
+      if(hand===staff-1)new V.Clef(clef,'small').setStave(stave).setX(column(at)-offset).draw();
+    }
     const groups=bar.groups.filter(g=>g.staff===staff);
     if(!groups.length)groups.push({at:0,notes:[],voice:'1',size:bar.length,type:'whole',slurs:[],dots:0,clef:bar.clefs[staff-1],staff});
     const ids=[...new Set(groups.map(g=>g.voice))];
@@ -329,10 +357,6 @@ function drawImportedMeasure({bar,staves,ctx,x,w,startX,host,scale,text,label,li
       drawRuns(items,notes,ctx,points);
       items.forEach((g,i)=>{
         const note=notes[i],group=bar.groups.indexOf(g);
-        if(layout.changes.has(g)){
-          const treble=g.clef==='treble';
-          V.Glyph.renderGlyph(ctx,note.getNoteHeadBeginX()-30,stave.getYForLine(treble?3:1),28,treble?'gClef':'fClef');
-        }
         if(group>=0)for(let k=0;k<Math.max(1,g.notes.length);k++){
           const y=note.getYs()[k],cx=noteCenter(note,k);
           host.targets.push({group,k,start:bar.start,x:cx*scale,y:y*scale,scale});
@@ -420,7 +444,8 @@ $('fileXML').onchange=async()=>{
     try{
       for(let i=0;i<score.bars.length;i+=perRow){
         const shown=score.bars.slice(i,i+perRow);
-        engrave(staging,shown,{width:1200,height:244,key:shown[0].key,first:i,preflight:true});
+        engrave(staging,shown,{width:1200,height:244,key:shown[0].key,first:i,preflight:true,
+          nextClefs:score.bars[i+perRow]?.clefs});
       }
     }finally{staging.remove()}
     stop();

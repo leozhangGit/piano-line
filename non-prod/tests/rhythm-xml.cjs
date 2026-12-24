@@ -39,6 +39,44 @@ const edit=(d,kind='split',k=0)=>{
 };
 const pitches=d=>Array.from(current(d).notes,n=>n.key);
 const lane=(d,staff=1,voice=String(staff))=>Array.from(d.score.bars[d.index].groups.filter(g=>g.staff===staff&&g.voice===voice),g=>[g.at,g.size,...Array.from(g.notes,n=>n.key)]);
+const clef=(staff,sign)=>'<attributes><clef number="'+staff+'"><sign>'+sign+'</sign><line>'+
+  (sign==='G'?2:4)+'</line></clef></attributes>';
+const forward=n=>'<forward>'+time(n)+'</forward>';
+test('Apply a late-written lower clef to both voices on beat six, once',()=>{
+  // The first voice crosses staves before a second voice supplies the clef.
+  const body=forward(20)+note('A',2,'eighth','',2,1)+chord('C',2,'eighth','',2,1)+
+    note('G',2,'eighth','',2,1)+rewind(24)+note('D',4,'quarter','',2)+forward(16);
+  const tail=note('E',4,'quarter','',2);
+  const xml=wrap(clef(2,'G')+body+clef(2,'F')+tail,4,bar(tail));
+  const score=c.parseMusicXML(xml,'test'),[first,next]=score.bars;
+  assert.equal(score.xml,xml);
+  assert.deepEqual(Array.from(first.clefs),['treble','treble']);
+  assert.deepEqual(Array.from(first.groups,g=>[g.at,g.clef]),
+    [[0,'treble'],[20,'bass'],[20,'bass'],[22,'bass']]);
+  assert.deepEqual(Array.from(c.barLayout(first).changes,m=>[m.at,m.hand,m.clef]),[[20,1,'bass']]);
+  assert.deepEqual(Array.from(next.clefs),['treble','bass']);
+  assert.equal(c.outgoingClefs(first,next.clefs),null);
+  const noClefs=c.parseMusicXML(wrap(body+tail,4,bar(tail)),'test');
+  assert.deepEqual(score.attacks,noClefs.attacks);
+});
+test('Warn only for changed staves, including clefs written at the end of a bar',()=>{
+  const xml=wrap(note()+clef(2,'G'),4,bar(clef(2,'G')+note())+bar(clef(2,'F')+clef(1,'F')+note()));
+  const [a,b,d]=c.parseMusicXML(xml,'test').bars;
+  assert.equal(c.barLayout(a).changes.length,0);
+  assert.deepEqual(Array.from(c.outgoingClefs(a,b.clefs)),[null,'treble']);
+  assert.deepEqual(Array.from(c.outgoingClefs(b,d.clefs)),['bass','bass']);
+  assert.equal(c.outgoingClefs(d,undefined),null);
+});
+test('Keep time-ordered clefs across silent columns and separate piano parts',()=>{
+  const xml='<score-partwise><part id="P1">'+bar(note('G',3,'half','<dot/>'))+'</part><part id="P2">'+
+    bar(clef(1,'G')+forward(1)+clef(1,'F')+forward(1)+note('A',1))+'</part></score-partwise>';
+  const [a]=c.parseMusicXML(xml,'test').bars;
+  const layout=c.barLayout(a);
+  assert.deepEqual(Array.from(a.clefs),['treble','treble']);
+  assert.deepEqual(Array.from(layout.changes,m=>[m.at,m.hand,m.clef]),[[4,1,'bass']]);
+  assert.equal(a.groups.at(-1).clef,'bass');
+  assert.ok(layout.position(4,layout.width)<layout.position(8,layout.width));
+});
 test('Hairpins cross bars and change successive strikes independently of playback speed',()=>{
   const xml=wrap(mark('p')+wedge('crescendo')+note().repeat(2),4,
     bar(wedge('continue')+note().repeat(2)+wedge('stop')+mark('f')+wedge('diminuendo')+

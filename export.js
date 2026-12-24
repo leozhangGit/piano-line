@@ -55,7 +55,9 @@ function paperScore(){
     // A short final system retains the spacing of the preceding systems.
     const lineWidth=shown.length===columns?width:Math.round(160+1040*shown.length/columns);
     pages.at(-1).append(line);
-    engrave(line,shown,{width:lineWidth,height,key,beats,split,first,tieOut:outgoingTies(scoreBars[first+columns])});
+    const next=scoreBars[first+columns];
+    engrave(line,shown,{width:lineWidth,height,key,beats,split,first,
+      tieOut:outgoingTies(next),nextClefs:next?.clefs});
     const svg=line.querySelector('svg');
     // Preserve VexFlow's scaled viewBox. Its inline pixel dimensions
     // would override the print stylesheet at narrower paper widths.

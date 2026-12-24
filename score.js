@@ -55,6 +55,15 @@ function outgoingTies(bar){
   const next=bar?.[0];
   return next?.event?.continued??next?.tied;
 }
+// A change at a barline is printed just before it. At the end of a row
+// this is the courtesy clef, repeated full size on the new row.
+function outgoingClefs(bar,nextClefs){
+  if(!bar.clefs||!nextClefs)return null;
+  const end=bar.clefs.slice();
+  for(const {hand,clef} of bar.clefChanges??[])end[hand]=clef;
+  const changes=nextClefs.map((clef,hand)=>clef===end[hand]?null:clef);
+  return changes.some(Boolean)?changes:null;
+}
 function goToRow(number,animate=true){
   const host=$('staff');
   host.scrollTo({top:number*host.clientHeight/visibleRows,
@@ -107,10 +116,11 @@ function drawStaff(){
     const first=number*perRow;
     const shown=Array.from({length:perRow},(_,i)=>scoreBars[first+i]||[]);
     const active=imported||$('staff').classList.contains('playing')||current===null||mode==='paused'?-1:scoreBars.length-1-first;
-    const tieOut=outgoingTies(scoreBars[first+perRow]);
-    const signature=JSON.stringify([format,active,tieOut,shown]);
+    const next=scoreBars[first+perRow];
+    const tieOut=outgoingTies(next),nextClefs=next?.clefs;
+    const signature=JSON.stringify([format,active,tieOut,nextClefs,shown]);
     if(row.signature!==signature){
-      engrave(row,shown,{width,height,key,beats,split,active,first,tieOut,live,fixedGrid});
+      engrave(row,shown,{width,height,key,beats,split,active,first,tieOut,nextClefs,live,fixedGrid});
       row.signature=signature;
     }
   }
@@ -158,7 +168,9 @@ function engrave(host,shown,options,required=0){
   const handGap=shown.some(bar=>bar.groups?.some(g=>g.staff===1&&g.tuple))?125:105;
   const layouts=shown.map(bar=>bar.groups?options.editorLayout??barLayout(bar):
     options.fixedGrid||!bar.length?null:takeLayout(bar,key,split,beats));
-  const widths=layouts.map(l=>l?.width??(options.fixedGrid?215:145));
+  const endings=shown.map((bar,i)=>outgoingClefs(bar,
+    i+1<shown.length?shown[i+1].clefs:options.nextClefs));
+  const widths=layouts.map((l,i)=>(l?.width??(options.fixedGrid?215:145))+(endings[i]?30:0));
   const minimum=widths.reduce((a,b)=>a+b,0);
   const scale=Math.min(height/rowHeight,width/(58+header+minimum));
   const stretch=(width/scale-50-header)/minimum;
@@ -189,8 +201,9 @@ function engrave(host,shown,options,required=0){
     const w=widths[index]*stretch+(index?0:header);
     if(xml||bar.length)regions.push({x,w,number:first+index});
     const staves=(bar.clefs||['treble','bass']).map((clef,hand)=>{
-      const stave=new V.Stave(x,hand*handGap,w);
-      if(!index||xml&&shown[index-1].clefs?.[hand]!==clef)stave.addClef(clef);
+      const stave=new V.Stave(x,hand*handGap,w).setClefLines(clef);
+      if(!index)stave.addClef(clef);
+      if(endings[index]?.[hand])stave.addEndClef(endings[index][hand],'small');
       if(!index||xml&&shown[index-1].key!==barKey)stave.addKeySignature(barKey);
       const prior=index?shown[index-1]:scoreBars[first-1];
       if(!first&&!index||options.editor||xml&&prior?.meter!==barMeter)stave.addTimeSignature(barMeter);
@@ -206,7 +219,9 @@ function engrave(host,shown,options,required=0){
     if(!index){connect('brace');connect('singleLeft')}
     connect('singleRight');
     if(xml){
-      drawImportedMeasure({bar,staves,ctx,x,w,startX,host,scale,text,label,links,layout:layouts[index],names});
+      // Keep both hands aligned and clear of the widest end modifier.
+      const musicWidth=endings[index]?Math.min(...staves.map(s=>s.getNoteEndX()))-x-6:w;
+      drawImportedMeasure({bar,staves,ctx,x,w:musicWidth,startX,host,scale,text,label,links,layout:layouts[index],names});
       x+=w;
       return;
     }

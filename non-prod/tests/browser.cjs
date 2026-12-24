@@ -346,6 +346,30 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
       assert.ok(fits,'Grand staff and print rows must include all notation');
     };
     await checkSpacing();
+    // The same lower-staff change should work inside a row and at a break.
+    // Use rests so the test does not require a copy of the user's score.
+    const clefRows=await p.evaluate(()=>{
+      const rest='<note><rest/><duration>1</duration><type>quarter</type><staff>2</staff></note>';
+      const change=sign=>'<attributes><clef number="2"><sign>'+sign+'</sign></clef></attributes>';
+      const measures=[rest.repeat(4),change('G')+rest.repeat(3)+change('F')+rest,rest.repeat(4)];
+      const xml='<score-partwise><part id="P">'+measures.map(m=>'<measure>'+m+'</measure>').join('')+
+        '</part></score-partwise>';
+      const {bars}=parseMusicXML(xml,'Clef changes');
+      const host=document.createElement('div');
+      $('paper').append(host);
+      function row(first,count){
+        engrave(host,bars.slice(first,first+count),{width:1100,height:244,first,key:'C',beats:4,split:60,
+          nextClefs:bars[first+count]?.clefs});
+        // Bravura glyph heights in unscaled staff coordinates.
+        return Array.from(host.querySelectorAll('.vf-clef'),g=>{
+          const h=g.getBBox().height;
+          return h>60?'treble':h>43?'small treble':h>30?'bass':'small bass';
+        });
+      }
+      try{return [row(0,1),row(1,1),row(2,1),row(0,3)]}finally{host.remove()}
+    });
+    assert.deepEqual(clefRows,[['treble','bass','small treble'],['treble','treble','small bass'],
+      ['treble','bass'],['treble','bass','small treble','small bass']]);
     await p.setViewportSize({width:375,height:790});
     await wait(()=>document.querySelectorAll('.system').length===12);
     await checkSpacing();

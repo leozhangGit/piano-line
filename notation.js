@@ -44,8 +44,13 @@ function accidentalContexts(bar){
 }
 
 function barLayout(bar){
-  const columns=new Map(),accidentals=new Map(),changes=new Map();
-  const contexts=accidentalContexts(bar),clefs=bar.clefs.slice();
+  const columns=new Map(),accidentals=new Map(),changes=[];
+  const contexts=accidentalContexts(bar);
+  function column(at){
+    const t=notationTime(at);
+    if(!columns.has(t))columns.set(t,{at,groups:[],clefs:[]});
+    return columns.get(t);
+  }
   for(const g of bar.groups){
     const hand=g.staff-1;
     const signs=g.notes.map(n=>{
@@ -53,24 +58,32 @@ function barLayout(bar){
       return written===null?null:accidentalCode(written);
     });
     accidentals.set(g,signs);
-    if(clefs[hand]!==g.clef){changes.set(g,g.clef);clefs[hand]=g.clef}
-    const t=notationTime(g.at);
-    if(!columns.has(t))columns.set(t,{at:g.at,groups:[]});
     const signWidth=signs.reduce((w,s)=>w+(s?.length===2?16:s?10:0),0);
-    const extra=signWidth+g.graces.length*15+(changes.has(g)?32:0)+(g.signs?.includes('arpeggiate')?12:0);
-    columns.get(t).groups.push({g,hand,extra});
+    const extra=signWidth+g.graces.length*15+(g.signs?.includes('arpeggiate')?12:0);
+    column(g.at).groups.push({g,hand,extra});
   }
-  const cols=[...columns.values()],last=[null,null];
+  for(const change of bar.clefChanges??[])column(change.at).clefs.push(change);
+  const cols=[...columns.values()].sort((a,b)=>a.at-b.at),last=[null,null];
   let prev=null;
   for(const col of cols){
     // Close attacks in different hands can pass one another horizontally.
     let pos=prev?prev.pos+Math.min(13,7*Math.sqrt(col.at-prev.at)):6;
-    for(const {g,hand,extra} of col.groups){
+    for(const {hand,extra} of col.groups){
       const earlier=last[hand];
       const gap=earlier?Math.max(0,col.at-earlier.at):col.at;
       pos=Math.max(pos,(earlier?earlier.end:5)+extra+5*Math.sqrt(gap));
     }
+    // One small clef per staff, before every voice's accidentals and grace
+    // notes. A change can also occupy a column without a new note.
+    for(const change of col.clefs){
+      const {hand}=change;
+      const extra=col.groups.reduce((n,g)=>g.hand===hand?Math.max(n,g.extra):n,0);
+      const offset=extra+22;
+      pos=Math.max(pos,(last[hand]?.end??5)+offset+10);
+      changes.push({...change,offset});
+    }
     col.pos=pos;
+    for(const {hand} of col.clefs)last[hand]={at:col.at,end:pos};
     for(const {g,hand} of col.groups){
       const second=g.notes.some((p,k)=>k&&p.midi-g.notes[k-1].midi<=2);
       last[hand]={at:g.at,end:pos+14+(second?9:0)+g.dots*4};
