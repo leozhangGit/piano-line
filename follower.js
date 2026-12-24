@@ -53,6 +53,16 @@ function agrees(target,hit){
   return a.present.length>0&&a.present.length*2>=target.notes.length&&
     (a.present.length>a.extra.length||!a.extra.length);
 }
+// Following an expected note can use weaker evidence than leaving the
+// current passage. One tone of a two-note chord cannot justify a jump.
+function supportsJump(target,hit){
+  if(!target||hit.evidence?.attack===false)return false;
+  const a=pitchEvidence(target,hit);
+  return !a.extra.length&&a.supported.length*3>=target.notes.length*2;
+}
+function exactJump(target,hit){
+  return hit.notes.length===target.notes.length&&supportsJump(target,hit);
+}
 function combineHits(a,b){
   const notes=[...new Set([...a.notes,...b.notes])];
   const hit={notes,start:a.start,sounding:b.sounding};
@@ -82,12 +92,22 @@ class ScoreFollower{
   due(target){
     return this.anchor.time+(target.start-this.anchor.start)/this.speed;
   }
+  // Allow for a possible pause while waiting for the next onset. This
+  // only shifts the cue and deadlines. Timing still uses the original due().
+  guideDelay(){
+    return Math.max(0,this.pendingTiming?.result.delta??0);
+  }
   // Blue is a playing cue, separate from the delayed recognition results.
   // It can advance even while the worklet is verifying the previous chord.
   cueIndex(now){
     let i=this.index;
     if(!this.wait&&this.anchor){
-      while(i+1<this.targets.length&&now>this.due(this.targets[i])+Math.min(.12,this.gap(i)*.3))i++;
+      if(this.adaptive)now-=this.guideDelay();
+      while(i+1<this.targets.length&&now>this.due(this.targets[i])+Math.min(.12,this.gap(i)*.3)){
+        i++;
+        // At most one unconfirmed position ahead, even in a fast run.
+        if(this.adaptive)break;
+      }
     }
     return i;
   }
@@ -95,6 +115,7 @@ class ScoreFollower{
     this.previous=null;
     this.beats=0;
     this.probe=null;
+    this.alternative=null;
     this.pendingTiming=null;
   }
   setSpeed(speed,now){
@@ -114,7 +135,7 @@ class ScoreFollower{
     this.streak=0;
     this.resetPulse();
   }
-  expire(now){
+  expire(now,arriving=false){
     if(this.wait||!this.next)return;
     if(this.partial&&now>this.partial.start+this.window()){
       const hit=this.partial;
@@ -126,10 +147,16 @@ class ScoreFollower{
     if(!this.anchor||this.partial)return;
     while(this.next){
       const before=this.index?this.gap(this.index-1):this.gap();
-      const slack=Math.min(.22,Math.max(0,this.pendingTiming?.result.delta??0));
-      const grace=this.adaptive?Math.min(.75,Math.max(.14,before*.70,this.gap()*.55)+slack):
+      // An incoming strike carries its original timestamp. The display
+      // clock already gives the detector a separate verification allowance.
+      // Protect short hesitations even when the next few notes are very fast.
+      const minimum=arriving ? .72 : .46;
+      const grace=this.adaptive?Math.min(.75,Math.max(minimum,before*.70,this.gap()*.55)):
         Math.min(.35,Math.max(.12,this.gap()*.55));
-      if(now<=this.due(this.next)+grace)break;
+      const due=this.due(this.next);
+      // Give a tentative strike time to get its corroborating neighbor.
+      const deadline=this.adaptive?Math.max(due+this.guideDelay(),this.pending?.start??due):due;
+      if(now<=deadline+grace)break;
       if(this.pending){
         const first=this.pending;
         this.commit(first);
@@ -161,9 +188,10 @@ class ScoreFollower{
     this.commit(heard);
   }
   observe(hit){
-    this.expire(hit.start);
+    this.expire(hit.start,true);
     if(!this.next)return;
     if(this.wait)return this.waitForKeys(hit);
+    if(this.alternative&&this.confirmAlternative(hit))return;
     if(this.partial){
       hit=combineHits(this.partial,hit);
       this.partial=null;
@@ -180,26 +208,56 @@ class ScoreFollower{
   // Compare nearby two-onset paths. Rewinding requires a matching pair,
   // never just a single stray key. Tie-break on time and proximity.
   locate(first,second){
-    let best=-1,cost=Infinity;
+    let best=-1,cost=Infinity,runnerUp=Infinity;
     for(let j=Math.max(0,this.index-24);j<Math.min(this.targets.length-1,this.index+32);j++){
-      const t=this.targets[j];
-      if(!agrees(t,first)||!agrees(this.targets[j+1],second))continue;
+      const t=this.targets[j],next=this.targets[j+1];
+      const match=j>this.index?supportsJump:agrees;
+      if(!match(t,first)||!match(next,second))continue;
       const error=Math.abs(Math.log(Math.max(.01,second.start-first.start)/this.gap(j)));
+      if(j>this.index&&error>Math.log(2))continue;
       const distance=Math.abs(j-this.index);
       const loss=Math.min(1.5,error)+distance*.055+(j<this.index?.15:0);
-      if(loss<cost){cost=loss;best=j}
+      if(loss<cost){runnerUp=cost;cost=loss;best=j}
+      else runnerUp=Math.min(runnerUp,loss);
     }
+    // Two equally plausible repetitions do not identify a distant passage.
+    if(best>this.index+1&&runnerUp-cost<.15)return -1;
     return best;
   }
-  relocate(j){
-    if(j<this.index){
-      this.results.length=this.index=j;
+  relocate(j,from=j){
+    if(from<this.index){
+      this.results.length=this.index=from;
       this.revision++;
     }
     while(this.index<j)this.unknown();
     this.streak=0;
     this.anchor=null;
     this.resetPulse();
+  }
+  // An exact match on the running clock is useful when two nearby
+  // passages share pitches. Keep the windows disjoint in fast runs.
+  beatWindow(j){
+    return Math.min(.16,.4*this.gap(j),.4*this.gap(j-1));
+  }
+  laterMatch(hit){
+    const time=hit.start-this.guideDelay();
+    for(let j=this.index+1;j<this.targets.length&&j<this.index+32;j++){
+      const t=this.targets[j],delta=time-this.due(t);
+      if(delta<-.16)break;
+      if(Math.abs(delta)<=this.beatWindow(j)&&exactJump(t,hit))return j;
+    }
+    return -1;
+  }
+  confirmAlternative(hit){
+    const {first,from,j,due,window,matched}=this.alternative;
+    this.alternative=null;
+    // Keep the nearer reading if both pitches also fit a hesitation.
+    if(matched&&agrees(this.targets[from+1],hit))return false;
+    if(Math.abs(hit.start-due)>window||!exactJump(this.targets[j+1],hit))return false;
+    this.relocate(j,from);
+    this.commit(first);
+    this.commit(hit);
+    return true;
   }
   align(hit){
     const time=hit.start;
@@ -244,18 +302,6 @@ class ScoreFollower{
       return;
     }
     if(this.anchor&&delta < -Math.max(.10,interval*.58)&&(!fits||!this.adaptive))return;
-    if(this.adaptive&&!fits&&this.anchor&&delta>0){
-      // A gap on the clock plus a matching attack can identify a skip
-      // immediately. Larger jumps and repeats need the second observation.
-      let best=-1,loss=Math.abs(delta);
-      for(let j=this.index+1;j<=this.index+5&&j<this.targets.length;j++){
-        const t=this.targets[j],error=Math.abs(time-this.due(t));
-        if(agrees(t,hit)&&error<loss&&error<Math.max(.10,.4*this.gap(j))){
-          best=j;loss=error;
-        }
-      }
-      if(best>=0)this.relocate(best);
-    }
     const a=pitchEvidence(this.next,hit);
     // A strong expected partial next to a related detected octave may
     // locate this beat, but cannot earn green without an actual detection.
@@ -265,7 +311,25 @@ class ScoreFollower{
       this.commit(hit);
       return;
     }
-    if(!this.anchor)this.anchor={start:this.next.start,time};
+    // A single clear, well-timed attack may skip one missed position.
+    // A larger move needs a second matching strike. Save the old clock
+    // prediction before a plausible late reading can adjust it.
+    if(this.adaptive&&this.anchor&&delta>0){
+      const j=this.laterMatch(hit);
+      const matched=fits&&!a.extra.length&&!a.missing.length;
+      if(j===this.index+1&&!matched){
+        this.relocate(j);
+        this.commit(hit);
+        return;
+      }
+      if(j>=0&&this.targets[j+1]){
+        this.alternative={first:hit,from:this.index,j,matched,
+          due:this.due(this.targets[j+1])+this.guideDelay(),window:this.beatWindow(j+1)};
+        if(!matched){this.pending=hit;return}
+      }
+    }
+    // A stray key before the passage starts should not start the clock.
+    if(!this.anchor&&(!this.adaptive||a.present.length))this.anchor={start:this.next.start,time};
     if(!a.present.length)this.pending=hit;
     else this.commit(hit);
   }
@@ -315,7 +379,21 @@ class ScoreFollower{
       const fraction=(held.result.target.start-prev.start)/(target.start-prev.start);
       const local=held.time-(prev.time+fraction*(time-prev.time));
       const neighborGap=(time-prev.time)*(local<0?fraction:1-fraction);
-      if(local*held.result.delta>0&&Math.abs(local)>held.tolerance&&Math.abs(local)<.49*neighborGap){
+      const late=held.result.delta;
+      // A clean late note followed by the old beat or the old interval
+      // is a hesitation. Preserve the measured delay and the learned BPM.
+      // A sustained tempo change stretches both intervals proportionally.
+      const resumed=Math.min(Math.abs(delta),Math.abs(delta-late))<Math.min(.05,.20*before);
+      // In a fast run following a long interval the interpolated error
+      // can be small even for a clear pause. Scale it by the written spacing.
+      if(held.result.kind==='correct'&&result.kind==='correct'&&late>held.tolerance&&
+          resumed&&local>.5*late*(1-fraction)){
+        this.markTiming(held.result,late);
+        this.revision++;
+        this.anchor=this.previous={time,start:target.start};
+        this.beats++;
+        return;
+      }else if(local*held.result.delta>0&&Math.abs(local)>held.tolerance&&Math.abs(local)<.49*neighborGap){
         this.markTiming(held.result,local);
         this.revision++;
       }

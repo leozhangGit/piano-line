@@ -193,6 +193,97 @@ test('Adaptive learns the actual pace and coasts at that speed when the player m
   m.observe(strike([69],3.25));
   assert.equal(m.results.at(-1).kind,'correct');
 });
+test('Adaptive keeps a late note before its repeated pitch in a fast run',()=>{
+  // A long beat leads into a run with the same pitch four positions later.
+  const starts=[0,.5,1,1.14,1.28,1.42,1.56,1.70,1.84];
+  const plan={attacks:starts.map((start,tick)=>({start,tick,notes:[60+tick%4]}))};
+  for(const delay of [.15,.35,.5])for(const delivery of [.16,.32]){
+    const m=new ScoreFollower(plan,'adaptive');
+    let clock=0;
+    for(const [i,t] of m.targets.entries()){
+      const start=t.start+(i>=2?delay:0);
+      while(clock<start+delivery){
+        m.expire(clock-.40);
+        assert.equal(m.index,i,'clock discarded a late attack');
+        assert.ok(m.cueIndex(clock)<=i+1,'blue cue ran ahead');
+        clock+=.035;
+      }
+      m.observe(strike(t.notes,start));
+      assert.equal(m.index,i+1);
+      assert.deepEqual(m.results[i].heard,t.notes);
+    }
+    assert.deepEqual(m.results.flatMap((r,i)=>r.timing?[[i,r.timing,Math.round(1000*r.offset)]]:[]),
+      [[2,'late',delay*1000]]);
+    assert.ok(Math.abs(m.speed-1)<1e-9);
+  }
+});
+test('One late press retains its full timing error without slowing the following beats',()=>{
+  const m=new ScoreFollower(line());
+  for(const [i,t] of [0,.5,1.18,1.5,2,2.5].entries()){
+    m.observe(strike(m.targets[i].notes,t));
+    assert.equal(m.speed,1);
+  }
+  assert.equal(Math.round(m.results[2].offset*1000),180);
+  assert.deepEqual(m.results.flatMap(r=>r.timing||[]),['late']);
+});
+test('Only Adaptive limits the cue to one unconfirmed position and ignores a stray opening key',()=>{
+  const m=new ScoreFollower(line());
+  m.observe(strike([57],0));
+  m.expire(4);
+  assert.equal(m.cueIndex(4),0);
+  m.observe(strike([60],4));
+  assert.equal(m.cueIndex(6),2);
+  m.expire(6);
+  assert.ok(m.index>2,'Adaptive must still coast in silence');
+  const fixed=new ScoreFollower(line(),'fixed');
+  fixed.observe(strike([60],4));
+  assert.equal(fixed.cueIndex(6),4);
+});
+test('A distant pitch needs a clear second strike, then recovers immediately in either direction',()=>{
+  const plan=line();
+  plan.attacks.forEach((t,i)=>{t.start=i*.14;t.tick=i});
+  const m=new ScoreFollower(plan);
+  const play=(i,time)=>m.observe(strike(m.targets[i].notes,time));
+  play(0,0);
+  play(4,.56);
+  assert.equal(m.index,1);
+  play(5,.70);
+  assert.equal(m.index,6);
+  assert.deepEqual(m.results.slice(1,4).map(r=>r.kind),Array(3).fill('uncertain'));
+  play(1,.84);
+  play(2,.98);
+  assert.equal(m.index,3);
+  assert.deepEqual(m.results.map(r=>r.heard),m.targets.slice(0,3).map(t=>t.notes));
+});
+test('Two on-time strikes resolve a repeated pitch without marking the first strike twice',()=>{
+  const plan=line([60,62,64,65,67,65,69,71]);
+  plan.attacks.forEach((t,i)=>{t.start=i*.25;t.tick=i});
+  for(const skip of [false,true]){
+    const m=new ScoreFollower(plan);
+    for(const [i,n] of [60,62,64].entries())m.observe(strike([n],i*.25));
+    m.observe(strike([65],1.25)); // late at position 3 or on time at position 5
+    assert.equal(m.index,4);
+    m.observe(strike([skip?69:67],1.50));
+    assert.equal(m.index,skip?7:5);
+    assert.deepEqual(m.results.map(r=>r.heard),skip?[[60],[62],[64],[],[],[65],[69]]:[[60],[62],[64],[65],[67]]);
+    assert.equal(m.results[3].timing,skip?undefined:'late');
+    assert.equal(m.speed,1);
+  }
+});
+test('Uncertain attacks, partial chords and ambiguous pairs cannot trigger a long forward jump',()=>{
+  for(const reason of ['weak','partial','ambiguous','pace']){
+    const notes=[60,62,64,65,67,69,71,72];
+    if(reason==='partial')notes[4]=[67,71];
+    if(reason==='ambiguous')notes.splice(6,2,67,69);
+    const m=new ScoreFollower(line(notes));
+    m.observe(strike([60],0));
+    const first=strike([67],.5);
+    if(reason==='weak')first.evidence.attack=false;
+    m.observe(first);
+    m.observe(strike([69],reason==='pace' ? .60 : 1));
+    assert.equal(m.index,1,reason);
+  }
+});
 test('Adaptive and Fixed identify isolated 100 ms early or late beats without warning on the return beat',()=>{
   for(const mode of ['adaptive','fixed','wait'])for(const offset of [-.10,.10]){
     const m=new ScoreFollower(line(),mode);
