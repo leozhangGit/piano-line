@@ -258,6 +258,42 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
     });
     await p.setInputFiles('#fileXML',{name:'pulse.musicxml',mimeType:'application/xml',buffer:Buffer.from(pulseXML)});
     await wait(()=>imported?.title==='Pulse');
+    // Step through a confirmed short skip synchronously. The visual catch-up
+    // must not block the matcher or restart on a repaint of the same note.
+    for(const reducedMotion of ['reduce','no-preference']){
+      await p.emulateMedia({reducedMotion});
+      const cue=await p.evaluate(()=>{
+        startPractice(practiceStart());
+        const m=practice.matcher;
+        m.hear([60],0);
+        paintPractice();
+        m.hear([65],.5);
+        m.hear([67],1);
+        practice.clock=1;
+        paintPractice();
+        const mark=practice.expected[0];
+        const animating=mark.getAnimations().length;
+        paintPractice();
+        const result=[m.index,practice.cue,animating,mark===practice.expected[0]];
+        stop();
+        return result;
+      });
+      assert.deepEqual(cue,[5,5,reducedMotion==='reduce'?0:1,true]);
+    }
+    const pair=await p.evaluate(()=>{
+      startPractice(practiceStart());
+      const labels=()=>[...document.querySelectorAll('.rhythm-arrow')].map(el=>el.title);
+      for(const time of [0,.5,1.1,1.4,2]){
+        const m=practice.matcher,notes=m.next.notes;
+        m.observe({notes,start:time,evidence:{attack:true,verified:notes,disputed:[]}});
+        practice.clock=time+.25;
+        updatePractice();
+      }
+      const live=labels();
+      stop();
+      return [live,labels()];
+    });
+    for(const arrows of pair)assert.deepEqual(arrows,['Late → · 100 ms','← Early · 100 ms']);
     await click('follow');await wait(()=>mode==='follow');
     await mockKey(60);
     await wait(()=>practice.matcher.index===1);

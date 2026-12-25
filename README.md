@@ -65,13 +65,15 @@ Open MusicXML or choose a take. Scroll to the desired first row, choose **Both h
 
 | Mode | What happens |
 | --- | --- |
-| Adaptive | Starts moving on your first detected strike and learns your pace. The blue cue continues through silence. The next strike helps distinguish an uneven beat from a change in speed. |
-| Fixed | Starts on your first detected strike and keeps the chosen tempo, including tempo changes written into the music. Use this to practice a steady beat. |
+| Adaptive | Starts when it recognizes the opening notes and learns your pace over several beats. The blue cue continues through silence. Longer skips need more matching strikes, so one wrong note is less likely to send you into another phrase. |
+| Fixed | Starts when it recognizes the opening note or part of the opening chord. It keeps the chosen tempo, including tempo changes written into the music. Use this to practice a steady beat. |
 | Wait | Holds the cue until you play the note or complete the chord, even over multiple tries. Use **Skip** to move on. There are no pitch or timing warnings. |
 
 Blue shows what to play. Green means a pitch matched. Gray means the sound or position was unclear, including silence. Purple marks an explicit skip. Red suggests a pitch to check and requires strong evidence. **Feedback legend** explains the colors while you practice or review.
 
-Orange arrows show **← Early** or **Late →** for the start of a note or chord. Tap an arrow to see the estimated difference rounded to 10 ms. A clear strike can earn timing feedback even if some pitches are uncertain. Ringing strings, fast passages and uncertain score positions can leave a beat unmarked. Adaptive may wait for the next strike to confirm an arrow while the cue keeps moving.
+Orange arrows show **← Early** or **Late →** for the start of a note or chord. Tap an arrow to see the estimated difference rounded to 10 ms. A clear strike can earn timing feedback even if some pitches are uncertain. Ringing strings, fast passages and uncertain score positions can leave a beat unmarked.
+
+Adaptive compares each attack with the beat it predicted before you played it. The next strike helps distinguish an uneven beat from a change of pace, so an arrow may appear one note later while the blue cue keeps moving. After a hesitation, playing at the same pace keeps the learned BPM. A consistent change in speed adjusts future beats.
 
 For quarter notes at 120 BPM, Fixed checks differences over about 65 ms and Adaptive over about 80 ms. These thresholds vary with the spacing of nearby notes. For rhythm practice, use a written score or check the **Interpreted** take first. **Original** uses the timing you played.
 

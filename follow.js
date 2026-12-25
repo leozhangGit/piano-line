@@ -138,30 +138,57 @@ function markTarget(result){
   }
   return marks;
 }
+// Smooth a catch-up without queuing intermediate targets or delaying input.
+// Fade at a line break so a chord never travels across unrelated measures.
+function moveCue(previous,marks,distance){
+  if(!previous.length||distance<2||!marks[0]?.animate||
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
+  marks.forEach((mark,i)=>{
+    const old=previous[i]||previous[0];
+    const dx=parseFloat(old.style.left)-parseFloat(mark.style.left);
+    const dy=parseFloat(old.style.top)-parseFloat(mark.style.top);
+    const nearby=distance<=5&&old.parentNode===mark.parentNode&&Math.abs(dx)<260;
+    const center='translate(-50%,-50%)';
+    mark.animate(nearby?[
+      {transform:center+' translate('+dx+'px,'+dy+'px)',opacity:.15},
+      {transform:center,opacity:.5}
+    ]:[{opacity:.1},{opacity:.5}],{duration:90,easing:'ease-out'});
+  });
+}
 function paintPractice(){
   const p=practice,m=p.matcher;
+  let confirmed;
   if(p.revision!==m.revision){
     // Confirming one beat late should not recreate a whole page of
     // overlays. Repaint from the first revised or replayed target.
     const from=p.rendered.findIndex(({result,kind,timing},i)=>
       result!==m.results[i]||kind!==result.kind||timing!==result.timing);
     if(from!==-1){
+      if(m.results[from]?.timing&&!p.rendered[from].timing)confirmed=m.results[from];
       for(const {marks} of p.rendered.splice(from))for(const mark of marks)mark.remove();
       p.painted=from;
+      if(p.lastTiming&&!m.results.includes(p.lastTiming)){
+        p.lastTiming=null;
+        $('practiceTiming').textContent='';
+      }
     }
     p.revision=m.revision;
   }
-  p.expected.forEach(mark=>mark.remove());
   while(p.painted<m.results.length){
     const result=m.results[p.painted++];
     p.rendered.push({result,kind:result.kind,timing:result.timing,marks:markTarget(result)});
   }
-  p.expected=[];
+  const previous=p.expected,oldCue=p.cue;
+  const cue=m.cueIndex(p.clock);
+  const changed=cue!==oldCue||p.partial!==m.partial||!previous.length;
   p.partial=m.partial;
-  p.cue=m.cueIndex(p.clock);
+  p.cue=cue;
   if(p.active&&m.next){
     const target=m.targets[p.cue];
-    p.expected=markTarget({target,kind:'expected'});
+    if(changed){
+      p.expected=markTarget({target,kind:'expected'});
+      if(m.adaptive)moveCue(previous,p.expected,cue-oldCue);
+    }
     const index=p.heads.get(tickKey(target.tick))?.[0]?.index;
     if(index!==undefined&&index!==p.row){
       // The chosen passage has its own first row, even after a layout change.
@@ -175,14 +202,16 @@ function paintPractice(){
     const modeLabel=m.adaptive?'Adaptive':'Fixed';
     $('practiceInfo').textContent=m.wait?'Play the blue notes at your pace':
       (m.anchor?modeLabel:'Play the blue notes')+' · '+tempo;
-    const timing=m.results.at(-1)?.timing?m.results.at(-1):m.results.at(-2);
+    const timing=m.results.at(-1)?.timing?m.results.at(-1):confirmed??m.results.at(-2);
     if(timing?.timing&&p.lastTiming!==timing){
       p.lastTiming=timing;
       showTiming(timing);
     }
   }else{
+    p.expected=[];
     $('practiceInfo').textContent='Practice stopped';
   }
+  if(previous!==p.expected)previous.forEach(mark=>mark.remove());
 }
 function updatePractice(){
   const p=practice,m=p.matcher;
