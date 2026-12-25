@@ -67,15 +67,17 @@ Open MusicXML or choose a take. Scroll to the desired first row, choose **Both h
 | --- | --- |
 | Adaptive | Starts when it recognizes the opening notes and learns your pace over several beats. The blue cue continues through silence. Longer skips need more matching strikes, so one wrong note is less likely to send you into another phrase. |
 | Fixed | Starts when it recognizes the opening note or part of the opening chord. It keeps the chosen tempo, including tempo changes written into the music. Use this to practice a steady beat. |
-| Wait | Holds the cue until you play the note or complete the chord, even over multiple tries. Use **Skip** to move on. There are no pitch or timing warnings. |
+| Wait | Holds the cue until the app can confirm each pitch. You can complete a chord over multiple tries. If a note stays blue, try it again or use **Skip**. There are no pitch or timing warnings. |
 
 Blue shows what to play. Green means a pitch matched. Gray means the sound or position was unclear, including silence. Purple marks an explicit skip. Red suggests a pitch to check and requires strong evidence. **Feedback legend** explains the colors while you practice or review.
 
 Orange arrows show **← Early** or **Late →** for the start of a note or chord. Tap an arrow to see the estimated difference rounded to 10 ms. A clear strike can earn timing feedback even if some pitches are uncertain. Ringing strings, fast passages and uncertain score positions can leave a beat unmarked.
 
-Adaptive compares each attack with the beat it predicted before you played it. The next strike helps distinguish an uneven beat from a change of pace, so an arrow may appear one note later while the blue cue keeps moving. After a hesitation, playing at the same pace keeps the learned BPM. A consistent change in speed adjusts future beats.
+Adaptive compares each attack with the beat it predicted before you played it. It makes only a small tempo adjustment after the first interval. Two consistent intervals can establish a new pace. Once the beat is established, the cue can move one position during a short hesitation and still credit a matching return for about two seconds. Longer silences let the clock continue through the music.
 
-For quarter notes at 120 BPM, Fixed checks differences over about 65 ms and Adaptive over about 80 ms. These thresholds vary with the spacing of nearby notes. For rhythm practice, use a written score or check the **Interpreted** take first. **Original** uses the timing you played.
+For quarter notes at 120 BPM, Fixed checks differences over about 65 ms and Adaptive over about 80 ms. In a fast run, both modes can check smaller differences when the surrounding notes make the position clear. An arrow may appear one note later while the app confirms the timing. When the hands land slightly apart, the app checks for missing chord tones before advancing to a repeated note.
+
+For rhythm practice, use a written score or check the **Interpreted** take first. **Original** uses the timing you played.
 
 Practice leaves the score unchanged, creates no take and saves no practice history. The markers stay on the staff after stopping until you clear them, change scores or start a new session.
 

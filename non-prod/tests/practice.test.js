@@ -350,6 +350,163 @@ test('Different written intervals and a written tempo change do not cause early 
 
 const passage=(notes,gap=.25)=>({attacks:notes.map((n,tick)=>({notes:[n].flat(),tick,start:tick*gap}))});
 const offsets=m=>m.results.flatMap((r,i)=>r.timing?[[i,Math.round(r.offset*1000)]]:[]);
+test('Adaptive recovers the same beat regardless of verification time after a hesitation',()=>{
+  const plan=passage([60,62,64,65,67,65,69,71,72,74],.125);
+  for(const delay of [.16,.32])for(const pause of [.7,1,1.5,2]){
+    const m=new ScoreFollower(plan);
+    let clock=0;
+    for(const [i,t] of m.targets.entries()){
+      const start=t.start+(i>=3?pause:0);
+      while(clock<start+delay){
+        m.expire(clock-.40);
+        assert.ok(m.cueIndex(clock)<=i+1);
+        clock+=.035;
+      }
+      m.observe({...strike(t.notes,start),at:start+delay});
+      assert.equal(m.index,i+1);
+    }
+    assert.deepEqual(offsets(m),[[3,pause*1000]]);
+    assert.deepEqual(m.results.map(r=>r.heard),m.targets.map(t=>t.notes));
+    assert.equal(m.speed,1);
+  }
+});
+test('A provisional position can recover the final attack or expire in continued silence',()=>{
+  for(const finish of [true,false]){
+    const m=new ScoreFollower(line([60,62,64]));
+    m.observe(strike([60],0));m.observe(strike([62],.5));
+    m.expire(2.3);
+    assert.equal(m.index,2);
+    if(finish)m.observe(strike([64],2.5));
+    else m.expire(4);
+    assert.equal(m.next,undefined);
+    assert.deepEqual(m.results.at(-1).heard,finish?[64]:[]);
+  }
+});
+test('A staggered chord cannot finish a passage that ends in a repeated upper note',()=>{
+  const fs=require('node:fs'),create=require('../../recognizer'),base=require('../../models/general-1');
+  const {memoryExercise}=require('../../piano-test');
+  const clips=new Map([52,60,62,64].map(n=>{
+    const bytes=fs.readFileSync(require.resolve('../../samples/'+n+'.wav')),off=bytes.indexOf('data')+8;
+    return [n,Float32Array.from(new Int16Array(bytes.buffer,bytes.byteOffset+off,bytes.readUInt32LE(off-4)/2),x=>x/32768)];
+  }));
+  const wave=memoryExercise(clips,[[60,.20,.18,1],[62,.70,.18,1],[52,1.20,.24,1],
+    [64,1.36,.17,1],[64,1.70,.18,1]],44100);
+  for(const model of [base,{...base,motion:require('../../models/general-2')}]){
+    const d=create(model),hits=[],send=e=>{if(e.note)hits.push(e)};
+    d.practice=true;d.feed(wave,44100,send);d.finish(send);
+    assert.deepEqual(hits.map(h=>h.notes),[[60],[62],[52],[64],[64]]);
+    for(const mode of ['adaptive','fixed']){
+      const m=new ScoreFollower(line([60,62,[52,64],64]),mode);
+      for(const h of hits.slice(0,4))m.observe(h);
+      assert.equal(m.index,3);
+      assert.deepEqual(m.results[2].heard,[52,64]);
+      assert.equal(m.results[2].start,hits[2].start);
+      m.observe(hits[4]);
+      assert.equal(m.results[3].start,hits[4].start);
+      assert.deepEqual(offsets(m),[]);
+    }
+  }
+});
+test('An actual repeated beat stays separate from a late partial chord or a quick retry',()=>{
+  for(const mode of ['adaptive','fixed']){
+    const m=new ScoreFollower(line([60,62,[52,64],64]),mode);
+    m.observe(strike([60],0));m.observe(strike([62],.5));
+    m.observe(strike([52],1.27));m.observe(strike([64],1.5));
+    assert.deepEqual(m.results.map(r=>r.heard),[[60],[62],[52],[64]]);
+    const retry=new ScoreFollower(line([60,62,64,64]),mode);
+    for(const [n,t] of [[60,0],[62,.5],[64,1],[64,1.16]])retry.observe(strike([n],t));
+    assert.equal(retry.index,3);
+    retry.observe(strike([64],1.5));
+    assert.equal(retry.results[3].start,1.5);
+  }
+});
+test('Fast timing uses distinct neighboring pitches, with no warning for jitter or unclear positions',()=>{
+  for(const mode of ['fixed','adaptive'])for(const ms of [-70,-50,25,50,70]){
+    for(const kind of ['clear','repeat','weak','unconfirmed']){
+      const m=new ScoreFollower(passage([60,62,64,65,kind==='repeat'?65:67,69,71],15/126),mode);
+      for(const [i,t] of m.targets.entries()){
+        const hit=strike(t.notes,t.start+(i===3?ms/1000:0));
+        if(kind==='weak'&&i===4)hit.evidence.attack=false;
+        m.observe(hit);
+        if(i===3){
+          assert.deepEqual(offsets(m),[]);
+          if(kind==='unconfirmed')break;
+        }
+      }
+      m.close();
+      assert.deepEqual(offsets(m),kind==='clear'&&Math.abs(ms)>=50?[[3,ms]]:[],mode+' '+kind+' '+ms);
+    }
+  }
+});
+test('One uneven opening press cannot swing the BPM or penalize the return beat',()=>{
+  for(const offset of [-.25,.25]){
+    const m=new ScoreFollower(line());
+    for(const [i,t] of m.targets.entries()){
+      m.observe(strike(t.notes,t.start+(i===1?offset:0)));
+      assert.ok(m.speed>=.97&&m.speed<=1.03);
+    }
+    assert.equal(m.speed,1);
+    assert.deepEqual(offsets(m),[]);
+  }
+});
+test('Opening jitter in a quick run or ringing chords does not shift a warning onto the next beat',()=>{
+  for(const offset of [-.05,.05]){
+    const m=new ScoreFollower(passage([60,62,64,65,67,69],15/126));
+    for(const [i,t] of m.targets.entries())m.observe(strike(t.notes,t.start+(i===1?offset:0)));
+    assert.deepEqual(offsets(m),[]);
+  }
+  // Detector onset times relative to the first attack in the ringing-chord
+  // exercise. Two deliberate timing changes follow a 56 ms opening variation.
+  const m=new ScoreFollower(passage([43,50,53,45,47,43],.385));
+  for(const t of [0,.441,.894,1.180,1.482,1.950])m.observe(strike(m.next.notes,t));
+  assert.deepEqual(m.results.flatMap((r,i)=>r.timing?[[i,r.timing]]:[]),[[2,'late'],[4,'early']]);
+});
+test('Two consistent opening intervals establish a new pace even after a long first note',()=>{
+  const plan={attacks:[0,1.55,2.05,2.55,3.05,3.55,4.05].map((start,tick)=>({start,tick,notes:[55+tick]}))};
+  for(const speed of [.5,.8,1.2,1.5]){
+    const m=new ScoreFollower(plan);
+    for(const [i,t] of m.targets.entries()){
+      const time=t.start/speed;
+      m.expire(time-.1);
+      m.observe(strike(t.notes,time));
+      if(i===1)assert.ok(m.speed>=.97&&m.speed<=1.03);
+      if(i===2)assert.ok(Math.abs(m.speed-speed)<.08);
+    }
+    assert.ok(Math.abs(m.speed-speed)<.025);
+    assert.deepEqual(offsets(m),[]);
+    assert.deepEqual(m.results.map(r=>r.heard),m.targets.map(t=>t.notes));
+  }
+});
+test('Wait rejects unconfirmed attacks, weak guesses and disputed tones until a clear retry',()=>{
+  const m=new ScoreFollower(line([60,[62,65,69],71]),'wait');
+  const weak=strike([60]);
+  weak.evidence.attack=false;
+  m.observe(weak);
+  const guess=strike([60],.3);
+  guess.evidence.strength.fill(1);
+  guess.evidence.guide=undefined;
+  guess.evidence.verified=[];
+  m.observe(guess);
+  const disputed=strike([60],.7);
+  disputed.evidence.disputed=[60];
+  m.observe(disputed);
+  assert.equal(m.index,0);
+  assert.ok(!m.partial);
+  m.observe(strike([60],1));
+  const chord=strike([62,65,69],2);
+  chord.evidence.disputed=[65];
+  chord.removed=[69];
+  m.observe(chord);
+  assert.equal(m.index,1);
+  assert.deepEqual(m.partial.notes,[62]);
+  m.expire(90);
+  m.observe(strike([65],91));
+  assert.deepEqual(m.partial.notes,[62,65]);
+  m.observe(strike([69],92));
+  assert.deepEqual(m.results[1].heard,[62,65,69]);
+  assert.equal(m.index,2);
+  assert.deepEqual(offsets(m),[]);
+});
 test('Fixed and Adaptive ignore a stray opening key and a weak first attack',()=>{
   for(const mode of ['fixed','adaptive']){
     const m=new ScoreFollower(line(),mode);
