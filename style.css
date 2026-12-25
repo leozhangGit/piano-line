@@ -14,8 +14,6 @@ button:hover,select:hover{background:#f5f4f1}
 button:active{transform:translateY(1px)}
 :focus-visible{outline:3px solid #547de5;outline-offset:2px}
 .actions{gap:12px}
-#listen{background:var(--accent);color:white;border-color:#e85c40}
-#listen:hover{background:#df4d33}
 #settings{width:43px;padding:0}
 #settings svg{width:21px;height:21px}
 section,dialog{border:1px solid var(--line);background:white;border-radius:20px;box-shadow:0 2px 4px #312f2410,0 5px 14px #312f2403;min-width:0;overflow:hidden}

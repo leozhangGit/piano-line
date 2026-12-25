@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Piano Line 1.0 · Piano practice and transcription</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=51205a36d533">
+<link rel="stylesheet" href="style.css?v=c3e71bc9c254">
 <link rel="stylesheet" href="editor.css?v=0040739140d9">
 <link rel="stylesheet" href="library.css?v=eabdeb6540b4">
 </head>
@@ -35,11 +35,11 @@
 <path d="M10 3v18M19 3v18" stroke="white" stroke-width="5"/>
 </svg>Piano Line</h1>
 <div class="actions">
+<button id="demo"><svg><use href="#play"/></svg><span>Play demo</span></button>
+<button id="listen" title="Transcribe your piano playing"><svg><use href="#mic"/></svg><span>Record</span></button>
 <button id="libraryButton" aria-haspopup="dialog" aria-controls="libraryDialog"><svg><use href="#booksIcon"/></svg>Library</button>
 <button id="openXML" title="Open MusicXML" aria-label="Open MusicXML"><svg><use href="#folder"/></svg><span>Open<span class="long-label"> MusicXML</span></span></button>
 <input type="file" id="fileXML" accept=".musicxml,.xml,.mxl,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml,application/xml,text/xml" hidden>
-<button id="demo"><svg><use href="#play"/></svg><span>Play demo</span></button>
-<button id="listen" title="Transcribe your piano playing"><svg><use href="#mic"/></svg><span>Record</span></button>
 <div class="follow-actions">
 <button id="follow" title="Practice from the first visible row without recording"><svg><use href="#mic"/></svg><span>Practice</span></button>
 <select id="followMode" aria-label="Practice mode" title="Adaptive keeps moving at your pace. Fixed keeps tempo. Wait holds each note or chord until you play it."><option value="adaptive">Adaptive</option><option value="fixed">Fixed</option><option value="wait">Wait</option></select>
