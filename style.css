@@ -239,8 +239,13 @@ section.piano:not(.top){padding-block:9px}
 .practice-readout{display:flex;align-items:center;gap:12px;font-variant-numeric:tabular-nums}
 #practiceTiming{color:#a44800;font-weight:650;white-space:nowrap}
 #practiceTiming:empty{display:none}
-.practice-mark.rhythm-arrow{display:grid;place-content:center;width:18px;height:14px;border-radius:5px;
-  font:bold 15px/1 Arial;color:#994000;background:#fff0d9;opacity:1;cursor:pointer;z-index:2}
+.practice-mark.rhythm-arrow{display:flex;align-items:center;justify-content:center;gap:2px;height:16px;
+  border-radius:5px;font:bold 15px/1 Arial;color:#913c00;background:#fff0d9;opacity:1;
+  cursor:pointer;z-index:2;white-space:nowrap;touch-action:manipulation}
+.rhythm-arrow small{font:bold 11px/1 Arial;font-variant-numeric:tabular-nums}
+.rhythm-arrow.tight span{width:var(--tip);height:9px;background:currentColor;font-size:0;
+  clip-path:polygon(0 0,100% 50%,0 100%)}
+.rhythm-arrow.tight[data-timing=early] span{transform:rotate(180deg)}
 .practice-mark.timing{cursor:pointer}
 .legend{margin-top:18px;gap:0;color:#55555e;font-size:14px}
 .legend span{display:grid;grid-template-columns:14px 62px 1fr;gap:10px;width:100%;padding:12px 0}

@@ -81,13 +81,16 @@ function drawStaff(){
   const key=$('key').value, beats=parseInt($('meter').value), split=+$('split').value;
   const bpm=scoreTempo();
   $('tempo').textContent='♩ = '+bpm+(automaticTempo()?' auto':'');
-  const host=$('staff'), width=host.clientWidth, height=host.clientHeight/visibleRows;
-  if(!width||!height)return;
+  // Reserve a strip for timing before practice starts, so a new warning
+  // cannot cover fingering, slurs or text, or move an already drawn note.
+  const strip=typeof redrawPractice==='function'&&practice&&!practice.matcher.wait?16:0;
+  const host=$('staff'), width=host.clientWidth, height=host.clientHeight/visibleRows-strip;
+  if(!width||height<=0)return;
   const latest=events.at(-1);
   const ringingTick=mode==='live'&&latest?.ends&&sounding.length?Math.round(time*bpm/15):0;
   const live=mode==='live';
   const fixedGrid=live||mode==='demo';
-  const format=[width,height,key,beats,split,$('density').value,$('labels').checked,live,fixedGrid].join('|');
+  const format=[width,height,strip,key,beats,split,$('density').value,$('labels').checked,live,fixedGrid].join('|');
   const token=[format,bpm,events.length,latest&&Math.round((latest.end-latest.start)*(latest.tempo??bpm)/15),
     current,mode,dynamic(latest?.db),ringingTick,latest?.ends&&sounding.join()].join('|');
   if(token===lastScore)return;
@@ -121,6 +124,12 @@ function drawStaff(){
     const signature=JSON.stringify([format,active,tieOut,nextClefs,shown]);
     if(row.signature!==signature){
       engrave(row,shown,{width,height,key,beats,split,active,first,tieOut,nextClefs,live,fixedGrid});
+      if(strip){
+        const svg=row.querySelector('svg');
+        svg.style.height=height+'px';
+        svg.style.transform='translateY('+strip+'px)';
+        for(const head of row.heads)head.y+=strip;
+      }
       row.signature=signature;
     }
   }

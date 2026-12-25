@@ -319,7 +319,11 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
       const timing=await p.evaluate(()=>practice.matcher.results.map(r=>r.timing||'-'));
       console.log(modeName,'timing',timing);
       assert.deepEqual(timing,['-','-','late','-','early','-']);
-      assert.deepEqual(await p.locator('.rhythm-arrow').allTextContents(),['→','←']);
+      assert.deepEqual(await p.locator('.rhythm-arrow span').allTextContents(),['→','←']);
+      const amounts=await p.locator('.rhythm-arrow small:visible').allTextContents();
+      assert.equal(amounts.length,2);
+      assert.deepEqual(amounts,await p.locator('.rhythm-arrow').evaluateAll(
+        arrows=>arrows.map(a=>a.title.split(' · ').at(-1))));
       await p.locator('.rhythm-arrow').first().click();
       assert.match(await p.textContent('#practiceTiming'),/Late → · \d+ ms/);
       await p.locator('.rhythm-arrow').last().click();

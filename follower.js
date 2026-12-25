@@ -121,13 +121,16 @@ class ScoreFollower{
     this.recovery=null;
     this.pendingTiming=null;
     this.priorBeat=null;
+    this.fixedUncertain=this.results.length>0;
   }
   setSpeed(speed,now){
     this.undoCoast();
     if(this.anchor)this.anchor={start:this.anchor.start+(now-this.anchor.time)*this.speed,time:now};
     this.speed=this.base=speed;
     this.pending=null;
+    this.fixedMatch=null;
     this.resetPulse();
+    this.fixedUncertain=false;
     this.streak=0;
     if(this.results.length)delete this.results.at(-1).candidate;
   }
@@ -148,6 +151,40 @@ class ScoreFollower{
     this.results.pop();
     this.revision++;
   }
+  // In Fixed the last strike helps identify the next pitch, never its
+  // scheduled time. A sequence can stay intact as it drifts past the
+  // midpoint between two beats. Bridge two missed detections (or a short
+  // run of faster notes) without using them as evidence for timing.
+  expireFixed(now,hit){
+    while(this.next){
+      if(this.fixedMatch&&this.index-this.fixedMatch.index>2&&
+         (this.next.start-this.fixedMatch.start)/this.speed>1.5)this.fixedMatch=null;
+      const late=now-this.due(this.next),after=this.gap();
+      const local=late-(this.fixedMatch?.delta??0);
+      if(Math.max(late,local)<=.55*after)break;
+      const next=this.targets[this.index+1];
+      const before=this.index?this.gap(this.index-1):after;
+      // Allow a return to the original beat. For a player already ahead,
+      // advance past missed attacks on the local timeline only when a
+      // strike arrives. Silence alone must never run ahead of the clock.
+      const ahead=local>.55*after&&(late<-.55*before||
+        this.fixedMatch?.delta < -before&&hit&&!agrees(this.next,hit));
+      const skip=hit&&hit.evidence?.attack!==false&&next&&
+        (ahead||exactJump(next,hit)&&!agrees(this.next,hit));
+      if(Math.min(late,local)<=.55*after&&!skip)break;
+      // Keep the same outer window for anticipation and delay. Give
+      // the detector time to identify a distinctive pitch beyond halfway.
+      if(!this.pending&&!skip&&(!hit||pitchEvidence(this.next,hit).supported.length)){
+        if(Math.min(late,local)<.82*after&&(!hit||!agrees(next,hit)))break;
+        // A long interval can lead directly into a very short run.
+        const span=this.fixedMatch?(this.next.start-this.fixedMatch.start)/this.speed:before;
+        if(local<=.35*span)break;
+      }
+      if(this.pending)this.commit(this.pending);
+      else this.unknown();
+      this.fixedUncertain=true;
+    }
+  }
   expire(now,hit=null){
     if(this.wait||!this.next)return;
     if(this.partial&&now>this.partial.start+this.window()){
@@ -162,6 +199,7 @@ class ScoreFollower{
       this.recovery=null;
     }
     if(!this.anchor||this.partial)return;
+    if(!this.adaptive)return this.expireFixed(now,hit);
     // While the microphone is quiet the guide can coast one position.
     // Keep that position provisional, with its original prediction intact.
     // An incoming attack and the audio clock use the same score deadlines.
@@ -170,18 +208,17 @@ class ScoreFollower{
     while(this.next){
       const before=this.index?this.gap(this.index-1):this.gap();
       const minimum=this.pending||this.probe||before<.35 ? .72 : .46;
-      const grace=this.adaptive?Math.min(.75,Math.max(minimum,before*.70,this.gap()*.55)):
-        Math.min(.35,Math.max(.12,this.gap()*.55));
+      const grace=Math.min(.75,Math.max(minimum,before*.70,this.gap()*.55));
       const due=this.due(this.next);
       // Give a tentative strike time to get its corroborating neighbor.
-      const deadline=this.adaptive?Math.max(due+this.guideDelay(),this.pending?.start??due):due;
+      const deadline=Math.max(due+this.guideDelay(),this.pending?.start??due);
       if(now<=deadline+grace)break;
       // A matching return within two seconds can be a hesitation. The
       // next attack will distinguish it from a skip through repeated notes.
       // A different pitch or continued silence releases the running clock.
       // A long opening beat played at half speed still needs room to land.
       const until=deadline+(this.beats>=2?2.1:Math.min(2.1,Math.max(.9,1.1*before)));
-      if(this.adaptive&&this.beats&&!this.pending&&now<=until){
+      if(this.beats&&!this.pending&&now<=until){
         if(!hit){
           if(this.targets[this.index+1]){
             this.coasting={until};
@@ -196,7 +233,7 @@ class ScoreFollower{
         const first=this.pending;
         this.commit(first);
         // Preserve a potential two-attack restart after the clock passes it.
-        if(this.adaptive)this.probe=first;
+        this.probe=first;
       }else this.unknown();
     }
   }
@@ -415,8 +452,14 @@ class ScoreFollower{
       this.commit(hit);
       return;
     }
-    if(this.anchor&&delta < -Math.max(.10,interval*.58)&&(!fits||!this.adaptive))return;
     const a=pitchEvidence(this.next,hit);
+    if(this.anchor&&this.adaptive&&!fits&&delta < -Math.max(.10,interval*.58))return;
+    if(this.anchor&&!this.adaptive&&delta<-.55*interval){
+      const distinct=delta>-.82*interval&&!agrees(last?.target,hit);
+      const span=this.fixedMatch?(this.next.start-this.fixedMatch.start)/this.speed:interval;
+      const local=delta-(this.fixedMatch?.delta??0);
+      if(!a.supported.length||(!distinct&&local < -Math.max(.55*interval,.35*span)))return;
+    }
     // A strong expected partial next to a related detected octave may
     // locate this beat, but cannot earn green without an actual detection.
     if(!a.present.length&&a.possible.length&&this.anchor&&
@@ -494,12 +537,26 @@ class ScoreFollower{
     if(!this.adaptive){
       const held=this.pendingTiming;
       this.pendingTiming=null;
-      if(held&&clear&&error<=normal){
+      // Beyond halfway a repeated pitch can mean either a hesitation or
+      // a skip. Keep the pitch evidence, but withhold direction until a
+      // change of pitch establishes the position again.
+      const changed=clear&&previous?.info?.anchor&&!agrees(previous.target,hit);
+      const isolated=changed&&!agrees(this.next,hit);
+      if(!reliable||(!distinct&&!isolated))this.fixedUncertain=true;
+      else if(distinct&&changed&&this.beats>=3&&this.streak>=4&&Math.abs(previous.delta)<=normal){
+        this.fixedUncertain=false;
+      }
+      const continuing=held&&changed&&delta*held.result.delta>0&&
+        Math.abs(delta-held.result.delta)<.30*before;
+      if(held&&clear&&(error<=normal||continuing)&&!this.fixedUncertain){
         this.markTiming(held.result);
         this.revision++;
       }
-      if(this.beats&&reliable&&error>normal&&distinct)this.markTiming(result);
-      else if(fast&&error>tolerance&&error<.82*side)this.pendingTiming={result};
+      if(this.beats&&reliable&&!this.fixedUncertain){
+        if(error>normal&&distinct)this.markTiming(result);
+        else if(isolated&&this.next&&error>tolerance&&error<.82*side)this.pendingTiming={result};
+      }
+      if(reliable)this.fixedMatch={index:this.index,start:target.start,delta};
       this.beats=reliable?this.beats+1:0;
       return;
     }

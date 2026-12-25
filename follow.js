@@ -7,7 +7,7 @@ function clearPractice(){
   $('staff').querySelectorAll('.practice-mark').forEach(mark=>mark.remove());
   $('practice').hidden=true;
 }
-$('clearPractice').onclick=clearPractice;
+$('clearPractice').onclick=()=>{clearPractice();drawStaff();restoreCursor()};
 
 $('showLegend').onclick=()=>$('feedbackLegend').showModal();
 
@@ -38,13 +38,16 @@ function startPractice(passage){
   start=performance.now();
   time=lastFrameSeconds=0;
   setMode('follow');
-  redrawPractice();
+  drawStaff();
+  if(!practice.heads)redrawPractice();
   update(start);
 }
 function endPractice(){
   practice.matcher.close();
   practice.active=false;
-  $('practiceTiming').textContent='';
+  // The last strike can end the session before the next live paint.
+  const last=practice.matcher.results.at(-1);
+  $('practiceTiming').textContent=last?.timing?timingText(last):'';
   $('clearPractice').hidden=false;
   $('skipPractice').hidden=true;
   redrawPractice();
@@ -61,7 +64,8 @@ function redrawPractice(){
       heads.get(key).push({...head,row,index});
     }
   });
-  Object.assign(practice,{heads,painted:0,rendered:[],expected:[],revision:practice.matcher.revision,row:-1});
+  Object.assign(practice,{heads,painted:0,rendered:[],expected:[],revision:practice.matcher.revision,row:-1,
+    timingRows:new Set(),width:$('staff').clientWidth});
   paintPractice();
 }
 function addMark(head,kind,title,y=head.y){
@@ -75,13 +79,38 @@ function addMark(head,kind,title,y=head.y){
   head.row.append(el);
   return el;
 }
+function timingAmount(result){
+  return Math.round(Math.abs(result.offset)*100)*10;
+}
 function timingText(result){
-  const ms=Math.round(Math.abs(result.offset)*100)*10;
-  return (result.timing==='early'?'← Early':'Late →')+' · '+ms+' ms';
+  return (result.timing==='early'?'← Early':'Late →')+' · '+timingAmount(result)+' ms';
 }
 function showTiming(result){
   $('practiceTiming').textContent=timingText(result);
   practice.hideTiming=practice.clock+1.35;
+}
+// Keep each arrow centered on its own strike. In a tight run, use the
+// readout for the number instead of covering the next arrow or clipping it.
+function layoutTiming(row,width){
+  const arrows=Array.from(row.querySelectorAll('.rhythm-arrow')).sort((a,b)=>a.x-b.x);
+  let end=0;
+  arrows.forEach((el,i)=>{
+    const gap=(arrows[i+1]?.x??Infinity)-el.x;
+    const size=Math.max(1,Math.min(18,gap-1,2*(el.x-end),2*(width-el.x)));
+    const left=el.x-size/2,right=el.x+size/2;
+    const limit=Math.min(width,el.x+gap-11);
+    const amount=el.lastElementChild;
+    const space=el.amountWidth;
+    const side=right+space<=limit?1:left-space>=end?-1:0;
+    el.style.left=el.x+side*space/2+'px';
+    el.style.width=(size+(side?space:0))+'px';
+    el.style.fontSize=Math.min(15,size*.9)+'px';
+    el.classList.toggle('tight',size<12);
+    el.style.setProperty('--tip',Math.min(7,size)+'px');
+    el.style.flexDirection=side<0?'row-reverse':'row';
+    amount.hidden=!side;
+    end=right+(side>0?space:0)+1;
+  });
 }
 function markTarget(result){
   const {target,kind,heard=[]}=result;
@@ -106,10 +135,17 @@ function markTarget(result){
     const arrow=document.createElement('span');
     arrow.className='practice-mark rhythm-arrow';
     arrow.style.left=top.style.left;
-    // Use the opposite margin when chord names occupy the upper one.
-    if($('labels').checked)arrow.style.top='calc(100% - 9px)';
-    else arrow.style.top='9px';
-    arrow.textContent=result.timing==='early'?'←':'→';
+    arrow.style.top='8px';
+    const icon=document.createElement('span'),amount=document.createElement('small');
+    const ms=timingAmount(result);
+    icon.textContent=result.timing==='early'?'←':'→';
+    amount.textContent=ms+' ms';
+    // Tabular digits at 11px, the unit, gap and padding.
+    arrow.amountWidth=20+7*String(ms).length;
+    arrow.dataset.timing=result.timing;
+    arrow.append(icon,amount);
+    arrow.x=parseFloat(top.style.left);
+    practice.timingRows.add(top.parentElement);
     arrow.title=timing;
     arrow.setAttribute('aria-label',timing);
     arrow.setAttribute('role','button');
@@ -165,7 +201,10 @@ function paintPractice(){
       result!==m.results[i]||kind!==result.kind||timing!==result.timing);
     if(from!==-1){
       if(m.results[from]?.timing&&!p.rendered[from].timing)confirmed=m.results[from];
-      for(const {marks} of p.rendered.splice(from))for(const mark of marks)mark.remove();
+      for(const {marks} of p.rendered.splice(from))for(const mark of marks){
+        if(mark.classList.contains('rhythm-arrow'))p.timingRows.add(mark.parentElement);
+        mark.remove();
+      }
       p.painted=from;
       if(p.lastTiming&&!m.results.includes(p.lastTiming)){
         p.lastTiming=null;
@@ -178,6 +217,8 @@ function paintPractice(){
     const result=m.results[p.painted++];
     p.rendered.push({result,kind:result.kind,timing:result.timing,marks:markTarget(result)});
   }
+  for(const row of p.timingRows)layoutTiming(row,p.width);
+  p.timingRows.clear();
   const previous=p.expected,oldCue=p.cue;
   const cue=m.cueIndex(p.clock);
   const changed=cue!==oldCue||p.partial!==m.partial||!previous.length;

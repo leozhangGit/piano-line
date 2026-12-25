@@ -163,7 +163,7 @@
   #prefs select,#prefs .tempo-edit button,#prefs .row button,#feedbackLegend .row button{height:40px}
   #prefs .tempo-edit button,#prefs .row button,#feedbackLegend .row button{width:40px}
   #barEditor button:not(.edit-hit){min-height:40px}
-  .practice-mark.rhythm-arrow:after{content:"";position:absolute;inset:-10px -5px}
+  .practice-mark.rhythm-arrow:after{content:"";position:absolute;inset:-10px 0}
   @media(min-width:721px){
     .transport{padding:7px 0 4px}
     .transport button{padding:0 16px;font-size:14px}

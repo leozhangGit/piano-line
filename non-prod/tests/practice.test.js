@@ -350,6 +350,80 @@ test('Different written intervals and a written tempo change do not cause early 
 
 const passage=(notes,gap=.25)=>({attacks:notes.map((n,tick)=>({notes:[n].flat(),tick,start:tick*gap}))});
 const offsets=m=>m.results.flatMap((r,i)=>r.timing?[[i,Math.round(r.offset*1000)]]:[]);
+test('Fixed uses the same tolerance for early and late strikes at slow tempos',()=>{
+  for(const [bpm,limit] of [[120,65],[96,81],[60,105],[40,105]]){
+    const gap=60/bpm;
+    for(const sign of [-1,1])for(const ms of [limit-1,limit+1,Math.round(gap*400)]){
+      const m=new ScoreFollower(passage([60,62,64,65,67],gap),'fixed');
+      for(const [i,t] of m.targets.entries()){
+        const start=3+t.start+(i===2?sign*ms/1000:0);
+        m.expire(start+.32-.40);
+        m.observe({...strike(t.notes,start),at:start+.32});
+        assert.equal(m.index,i+1);
+        assert.equal(m.speed,1);
+        assert.equal(m.due(t),3+t.start);
+      }
+      assert.deepEqual(offsets(m),ms>limit?[[2,sign*ms]]:[]);
+    }
+  }
+});
+test('Fixed tracks a steady sequence past the midpoint without reversing the feedback',()=>{
+  for(const repeated of [true,false])for(const bpm of [110,130]){
+    const notes=Array.from({length:24},(_,i)=>repeated?60:51+i);
+    const m=new ScoreFollower(passage(notes,.5),'fixed');
+    let clock=0;
+    for(const [i,t] of m.targets.entries()){
+      const start=1+i*60/bpm;
+      while(clock<start+.32){m.expire(clock-.4);clock+=.035}
+      m.observe(strike(t.notes,start));
+      assert.equal(m.index,i+1);
+      assert.equal(m.results[i].start,start);
+      assert.equal(m.due(t),1+i*.5);
+      assert.equal(m.speed,1);
+      assert.ok(m.results.every(r=>!r.timing||r.timing===(bpm<120?'late':'early')));
+    }
+    if(repeated&&bpm===110)assert.deepEqual(offsets(m),[[2,91],[3,136],[4,182],[5,227]]);
+    assert.ok(offsets(m).length>=4);
+  }
+});
+test('Fixed confirms a distinctive displaced strike with its neighbor and drops unconfirmed warnings',()=>{
+  for(const ms of [-330,330])for(const confirm of [false,true]){
+    const m=new ScoreFollower(line(),'fixed');
+    for(let i=0;i<4;i++)m.observe(strike(m.targets[i].notes,i*.5+(i===3?ms/1000:0)));
+    assert.equal(m.index,4);
+    assert.deepEqual(offsets(m),[]);
+    if(confirm)m.observe(strike([67],2));
+    m.close();
+    assert.deepEqual(offsets(m),confirm?[[3,ms]]:[]);
+  }
+});
+test('Fixed bridges a missing attack during a slowdown and releases the position in silence',()=>{
+  const m=new ScoreFollower(passage(Array.from({length:30},(_,i)=>45+i),.5),'fixed');
+  for(let i=0;i<21;i++){
+    if(i===13)continue;
+    const start=2+i*.55;
+    m.expire(start-.1);
+    m.observe(strike(m.targets[i].notes,start));
+    assert.equal(m.index,i+1);
+  }
+  assert.equal(m.results[13].kind,'uncertain');
+  assert.equal(m.results[14].timing,undefined);
+  assert.ok(m.results.every(r=>!r.timing||r.timing==='late'));
+  assert.equal(m.due(m.next),12.5);
+  m.expire(60);
+  assert.equal(m.next,undefined);
+});
+test('Fixed recovers after ambiguous repeats and forgets previous drift on a tempo edit',()=>{
+  const m=new ScoreFollower(passage([60,60,60,60,60,62,64,65,67,69],.5),'fixed');
+  for(const [i,start] of [0,.6,1.2,1.8,2.15,2.5,2.9].entries())m.observe(strike(m.targets[i].notes,start));
+  assert.deepEqual(offsets(m),[[1,100],[2,200],[6,-100]]);
+  m.setSpeed(.5,3);
+  assert.equal(m.due(m.next),4);
+  m.observe(strike([65],4.4));
+  m.observe(strike([67],5));
+  m.observe(strike([69],6.4));
+  assert.deepEqual(offsets(m),[[1,100],[2,200],[6,-100],[9,400]]);
+});
 test('Adaptive recovers the same beat regardless of verification time after a hesitation',()=>{
   const plan=passage([60,62,64,65,67,65,69,71,72,74],.125);
   for(const delay of [.16,.32])for(const pause of [.7,1,1.5,2]){
