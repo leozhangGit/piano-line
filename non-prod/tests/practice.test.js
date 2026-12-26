@@ -40,34 +40,40 @@ test('Practice evidence does not alter the two acoustic models or their release 
   }
 });
 const line=(notes=[60,62,64,65,67,69,71,72])=>({seconds:.125,attacks:notes.map((n,i)=>({start:i*.5,notes:[n].flat()}))});
-test('Only Wait holds the next beat indefinitely. Timed modes coast through silence after the first strike',()=>{
+test('Silence never consumes the score. Only timed modes follow a confirmed skip',()=>{
   for(const mode of ['adaptive','fixed','wait']){
     const m=new ScoreFollower(line(),mode);
     m.expire(80);
     assert.equal(m.index,0);
     m.observe(strike([60],81));
     m.expire(82.5);
-    assert.equal(m.index,mode==='wait'?1:3);
+    assert.equal(m.index,1);
+    assert.equal(m.cueIndex(82.5),1);
+    m.observe(strike([65],82.5));
+    assert.equal(m.index,1,'one distant pitch cannot establish a skip');
+    m.observe(strike([67],83));
     if(mode!=='wait'){
-      assert.equal(m.next.notes[0],65);
-      assert.deepEqual(m.results.slice(1).map(r=>r.kind),['uncertain','uncertain']);
-      m.observe(strike([65],82.5));
+      assert.equal(m.next.notes[0],69);
+      assert.deepEqual(m.results.slice(1,3).map(r=>r.kind),['uncertain','uncertain']);
       assert.equal(m.results.at(-1).kind,'correct');
     }
     m.expire(120);
-    assert.equal(m.index,mode==='wait'?1:8);
+    assert.equal(m.index,mode==='wait'?1:5);
+    assert.equal(m.cueIndex(120),m.index);
   }
 });
 test('Adaptive recovers skipped notes, repeated phrases, false attacks and self-correction',()=>{
   const m=new ScoreFollower(line());
   m.hear([60],1);m.hear([62],1.5);m.hear([66],1.59);
   m.hear([69],3.5);
-  assert.equal(m.index,6);
-  m.hear([62],4);
-  assert.equal(m.index,6);
-  m.hear([64],4.5);
+  assert.equal(m.index,2);
+  m.hear([71],4);
+  assert.equal(m.index,7);
+  m.hear([62],4.5);
+  assert.equal(m.index,7);
+  m.hear([64],5);
   assert.equal(m.index,3);
-  m.hear([66],5);m.hear([65],5.15);
+  m.hear([66],5.5);m.hear([65],5.65);
   assert.equal(m.index,4);
   assert.deepEqual(m.results.map(r=>r.heard[0]),[60,62,64,65]);
 });
@@ -122,6 +128,21 @@ test('Wait has no deadline, tolerates wrong attempts, collects chord tones and s
   assert.deepEqual(m.results.map(r=>r.kind),['correct','skipped','correct']);
   assert.equal(m.next,undefined);
 });
+test('Wait ignores in-flight strikes from before Skip without consuming a repeated target',()=>{
+  const m=new ScoreFollower(line([60,60,[60,64],60]),'wait');
+  m.skip(1.1);
+  for(const t of [1,1.08,1.1])m.observe(strike([60],t));
+  assert.equal(m.index,1);
+  assert.equal(m.waitAttempts,0);
+  m.observe(strike([60],1.2));
+  m.observe(strike([64],1.4));
+  m.skip(1.6);
+  m.observe(strike([60],1.53));
+  assert.equal(m.index,3);
+  assert.equal(pitchMark(m.results[2],64),'correct');
+  m.observe(strike([60],1.7));
+  assert.equal(m.index,4);
+});
 test('Hand practice uses the written staff across middle C and the chosen split for recordings',()=>{
   const plan={attacks:[{start:0,tick:0,staff:2,notes:[77]},{start:0,tick:0,staff:1,notes:[43]},
     {start:1,tick:4,staff:2,notes:[45]},{start:2,tick:8,staff:1,notes:[64]}]};
@@ -173,25 +194,64 @@ test('Fixed does not move a late partial chord to the next beat as it waits for 
   m.expire(.8);m.observe(strike([67],.82));m.observe(strike([69],1));
   assert.deepEqual(m.results.map(r=>r.heard),[[60],[64,67],[69]]);
 });
-test('Blue cues advance on the beat while recognition of the last attack is pending',()=>{
-  const m=new ScoreFollower(line(),'adaptive');
-  m.observe(strike([60],1));
-  m.expire(1.7-.40);
-  assert.equal(m.index,1);
-  assert.equal(m.cueIndex(1.7),2);
-  m.observe({...strike([62],1.5),at:1.84});
-  assert.equal(m.results.at(-1).delta,0);
-  assert.equal(m.cueIndex(1.84),2);
+test('Blue can preview one matching attack during verification without grading or advancing the score',()=>{
+  for(const mode of ['fixed','adaptive','wait']){
+    const m=new ScoreFollower(line(),mode);
+    m.observe(strike([60],1));
+    assert.equal(m.cueIndex(1.7),1);
+    const candidate=strike([62],1.5);
+    m.preview(candidate);
+    assert.equal(m.cueIndex(1.7),mode==='wait'?1:2);
+    assert.equal(m.index,1);
+    assert.equal(m.results.length,1);
+    m.observe({...candidate,at:1.84});
+    assert.equal(m.results.at(-1).delta,0);
+    assert.equal(m.cueIndex(1.84),2);
+  }
 });
-test('Adaptive learns the actual pace and coasts at that speed when the player misses notes',()=>{
+test('Adaptive retains its learned pace while a missed note awaits confirmation',()=>{
   const m=new ScoreFollower(line());
   [60,62,64,65].forEach((n,i)=>m.observe(strike([n],i*.65)));
   assert.ok(m.speed<.83&&m.speed>.75);
   assert.equal(m.results.some(r=>r.timing),false);
   m.expire(3.2);
-  assert.equal(m.index,5);
+  assert.equal(m.index,4);
+  assert.equal(m.cueIndex(3.2),4);
   m.observe(strike([69],3.25));
+  assert.equal(m.index,6);
+  assert.equal(m.results[4].kind,'uncertain');
   assert.equal(m.results.at(-1).kind,'correct');
+});
+test('An early pitch preview cannot start the clock, persist after cancellation or preview a chord',()=>{
+  for(const mode of ['fixed','adaptive','wait']){
+    const m=new ScoreFollower(passage([60,[62,65],67],.14),mode);
+    const preview=n=>m.preview({...strike([n],1),early:true});
+    preview(61);assert.equal(m.cueIndex(1.1),0);
+    preview(60);assert.equal(m.cueIndex(1.1),mode==='wait'?0:1);
+    assert.equal(m.anchor,null);
+    assert.equal(m.results.length,0);
+    m.preview(null);assert.equal(m.cueIndex(1.1),0);
+    m.observe(strike([60],1));
+    preview(62);assert.equal(m.cueIndex(1.2),1);
+  }
+});
+test('The same opening strike keeps blue stable through both preview stages',()=>{
+  for(const mode of ['fixed','adaptive']){
+    const m=new ScoreFollower(passage([43,62,62,65],.25),mode);
+    const first=strike([43],1);
+    m.preview(first);assert.equal(m.cueIndex(1.1),0);
+    m.preview({...first,early:true});assert.equal(m.cueIndex(1.1),1);
+    m.preview(first);assert.equal(m.cueIndex(1.2),1);
+    assert.equal(m.anchor,null);
+    assert.equal(m.cueIndex(1.41),0);
+    m.preview({...first,early:true});
+    m.preview(strike([44],1));assert.equal(m.cueIndex(1.2),0);
+    m.observe(first);m.observe(strike([62],1.25));
+    m.preview({...strike([62],1.35),early:true});
+    assert.equal(m.cueIndex(1.45),2);
+    m.preview({...strike([62],1.5),early:true});
+    assert.equal(m.cueIndex(1.6),3);
+  }
 });
 test('Adaptive keeps a late note before its repeated pitch in a fast run',()=>{
   // A long beat leads into a run with the same pitch four positions later.
@@ -226,18 +286,31 @@ test('One late press retains its full timing error without slowing the following
   assert.equal(Math.round(m.results[2].offset*1000),180);
   assert.deepEqual(m.results.flatMap(r=>r.timing||[]),['late']);
 });
-test('Only Adaptive limits the cue to one unconfirmed position',()=>{
-  const m=new ScoreFollower(line());
-  m.observe(strike([57],0));
-  m.expire(4);
-  assert.equal(m.cueIndex(4),0);
-  m.observe(strike([60],4));
-  assert.equal(m.cueIndex(6),2);
-  m.expire(6);
-  assert.ok(m.index>2,'Adaptive must still coast in silence');
-  const fixed=new ScoreFollower(line(),'fixed');
-  fixed.observe(strike([60],4));
-  assert.equal(fixed.cueIndex(6),4);
+test('Stray, partial, disputed and stale previews never pull the guide forward',()=>{
+  for(const mode of ['adaptive','fixed']){
+    const m=new ScoreFollower(line([60,[62,65,69],67,69]),mode);
+    m.observe(strike([57],0));
+    m.expire(4);
+    assert.equal(m.cueIndex(4),0);
+    m.observe(strike([60],4));
+    const disputed=strike([62,65,69],4.5),weak=strike([62,65,69],4.5);
+    disputed.evidence.disputed=[65];
+    weak.evidence.attack=false;
+    for(const attack of [strike([62,65],4.5),strike([67],4.5),
+      strike([62,65,69,74],4.5),disputed,weak]){
+      m.preview(attack);
+      assert.equal(m.cueIndex(4.7),1);
+    }
+    m.preview(strike([62,65,69],4.5));
+    assert.equal(m.cueIndex(4.7),2);
+    assert.equal(m.cueIndex(5),1);
+    m.expire(15);
+    assert.equal(m.index,1);
+    assert.equal(m.cueIndex(15),1);
+    m.observe(strike([62,65,69],15));
+    assert.equal(m.cueIndex(15),2);
+    assert.equal(m.due(m.next),mode==='fixed'?5:15.5);
+  }
 });
 test('A distant pitch needs a clear second strike, then recovers immediately in either direction',()=>{
   const plan=line();
@@ -386,6 +459,54 @@ test('Fixed tracks a steady sequence past the midpoint without reversing the fee
     assert.ok(offsets(m).length>=4);
   }
 });
+test('Fixed gives sustained pace guidance beyond the arrow range without moving its beat',()=>{
+  for(const pace of [.9,1.1])for(const mode of ['fixed','adaptive','wait']){
+    const m=new ScoreFollower(passage(Array.from({length:48},(_,i)=>40+i),.15),mode);
+    for(let i=0;i<40;i++){
+      m.observe(strike([40+i],i*.15/pace));
+      if(i<4||mode!=='fixed')assert.equal(m.paceHint,null);
+      else if(i>=12)assert.equal(m.paceHint,pace<1?'slower':'faster');
+    }
+    if(mode==='fixed')assert.equal(m.due(m.next),6);
+    m.setSpeed(1.2,7);
+    assert.equal(m.paceHint,null);
+  }
+});
+test('Fixed distinguishes a steady displaced beat from tempo drift and clears on return',()=>{
+  const m=new ScoreFollower(passage(Array.from({length:20},(_,i)=>50+i),.5),'fixed');
+  for(let i=0;i<10;i++)m.observe(strike([50+i],i*.5+(i>=3?.42:0)));
+  assert.equal(m.paceHint,'behind');
+  m.observe(strike([60],5.22));m.observe(strike([61],5.5));
+  assert.equal(m.paceHint,null);
+});
+test('Ordinary onset jitter in a fast run does not flicker between pace messages',()=>{
+  for(const pace of [.9,1,1.1]){
+    const m=new ScoreFollower(passage(Array.from({length:100},(_,i)=>54+i%8),.105),'fixed');
+    const hints=new Set();
+    for(const [i,t] of m.targets.entries()){
+      m.observe(strike(t.notes,t.start/pace+.012*Math.sin(i*.81)));
+      if(i>=20)hints.add(m.paceHint);
+    }
+    assert.deepEqual([...hints],[pace===1?null:pace<1?'slower':'faster']);
+  }
+});
+test('Fixed resumes timing after a gap even if the child stays ahead or behind',()=>{
+  for(const shift of [-.30,-.12,.12,.30])for(const weak of [true,false]){
+    const m=new ScoreFollower(passage(Array.from({length:16},(_,i)=>50+i),.5),'fixed');
+    for(let i=0;i<14;i++){
+      if(i===3&&!weak)continue;
+      const h=strike([50+i],i*.5+(i>3?shift:0));
+      if(i===3)h.evidence.attack=false;
+      m.observe(h);
+    }
+    assert.equal(m.due(m.next),7);
+    assert.equal(m.results[4].timing,undefined);
+    if(Math.abs(shift)===.12){
+      assert.equal(m.results.at(-1).timing,shift>0?'late':'early');
+      assert.equal(Math.round(m.results.at(-1).offset*1000),shift*1000);
+    }else assert.equal(m.paceHint,shift>0?'behind':'ahead');
+  }
+});
 test('Fixed confirms a distinctive displaced strike with its neighbor and drops unconfirmed warnings',()=>{
   for(const ms of [-330,330])for(const confirm of [false,true]){
     const m=new ScoreFollower(line(),'fixed');
@@ -397,7 +518,7 @@ test('Fixed confirms a distinctive displaced strike with its neighbor and drops 
     assert.deepEqual(offsets(m),confirm?[[3,ms]]:[]);
   }
 });
-test('Fixed bridges a missing attack during a slowdown and releases the position in silence',()=>{
+test('Fixed bridges a missing attack during a slowdown and keeps the position in silence',()=>{
   const m=new ScoreFollower(passage(Array.from({length:30},(_,i)=>45+i),.5),'fixed');
   for(let i=0;i<21;i++){
     if(i===13)continue;
@@ -411,7 +532,9 @@ test('Fixed bridges a missing attack during a slowdown and releases the position
   assert.ok(m.results.every(r=>!r.timing||r.timing==='late'));
   assert.equal(m.due(m.next),12.5);
   m.expire(60);
-  assert.equal(m.next,undefined);
+  assert.equal(m.index,21);
+  assert.equal(m.cueIndex(60),21);
+  assert.equal(m.due(m.next),12.5);
 });
 test('Fixed recovers after ambiguous repeats and forgets previous drift on a tempo edit',()=>{
   const m=new ScoreFollower(passage([60,60,60,60,60,62,64,65,67,69],.5),'fixed');
@@ -444,16 +567,16 @@ test('Adaptive recovers the same beat regardless of verification time after a he
     assert.equal(m.speed,1);
   }
 });
-test('A provisional position can recover the final attack or expire in continued silence',()=>{
+test('Silence before the last note cannot end practice or add an unplayed tail',()=>{
   for(const finish of [true,false]){
     const m=new ScoreFollower(line([60,62,64]));
     m.observe(strike([60],0));m.observe(strike([62],.5));
     m.expire(2.3);
     assert.equal(m.index,2);
     if(finish)m.observe(strike([64],2.5));
-    else m.expire(4);
-    assert.equal(m.next,undefined);
-    assert.deepEqual(m.results.at(-1).heard,finish?[64]:[]);
+    else {m.expire(4);m.close()}
+    assert.equal(m.index,finish?3:2);
+    assert.deepEqual(m.results.at(-1).heard,finish?[64]:[62]);
   }
 });
 test('A staggered chord cannot finish a passage that ends in a repeated upper note',()=>{
@@ -492,6 +615,62 @@ test('An actual repeated beat stays separate from a late partial chord or a quic
     assert.equal(retry.index,3);
     retry.observe(strike([64],1.5));
     assert.equal(retry.results[3].start,1.5);
+  }
+});
+test('The second hand completes one chord even when the next chord shares its upper notes',()=>{
+  for(const mode of ['fixed','adaptive','wait'])for(const lag of [.08,.13,.16,.18]){
+    const m=new ScoreFollower(passage([45,50,[48,60,65],[50,60,65],64],.24),mode);
+    m.observe(strike([45],0));m.observe(strike([50],.24));
+    m.observe(strike([48],.48));m.observe(strike([60,65],.48+lag));
+    m.expire(1.5);
+    assert.equal(m.index,3);
+    assert.deepEqual(m.results[2].heard,[48,60,65]);
+    assert.equal(m.results[2].start,.48);
+    assert.deepEqual(offsets(m),[]);
+  }
+});
+test('Overlapping hands with shared upper notes consume one beat, including delayed reports',()=>{
+  for(const mode of ['fixed','adaptive','wait'])for(const gap of [.26,.43]){
+    for(const lag of [.12,.13,.16,.18,.205]){
+      const m=new ScoreFollower(passage([60,62,[46,70,82],[42,70,82],65],gap),mode);
+      m.observe(strike([60],0));m.observe(strike([62],gap));
+      m.observe(strike([46],2*gap));
+      m.observe(strike([46,70,82],2*gap+lag));
+      m.expire(2*gap+.24);
+      assert.equal(m.index,3);
+      assert.equal(m.results.at(-1).start,2*gap);
+      m.observe(strike([42,70,82],3*gap));
+      assert.equal(m.index,4);
+      assert.deepEqual(offsets(m),[]);
+    }
+  }
+});
+test('A disputed harmonic does not split a chord or finish a repeated ending',()=>{
+  for(const mode of ['fixed','adaptive']){
+    const m=new ScoreFollower(passage([69,71,[45,60,64],[43,60,64]],.26),mode);
+    m.observe(strike([69],0));m.observe(strike([71],.26));
+    const first=strike([45,57],.52);
+    first.evidence.disputed=[57];
+    m.observe(first);m.observe(strike([60],.65));m.expire(2);
+    assert.equal(m.index,3);
+    const end=new ScoreFollower(line([60,60]),mode);
+    end.observe(strike([60],0));
+    for(const disputed of [[],[60]]){
+      const tail=strike([60],.30);
+      tail.evidence.attack=false;
+      tail.evidence.disputed=disputed;
+      end.observe(tail);
+      assert.equal(end.index,1);
+    }
+    end.observe(strike([60],.50));
+    assert.equal(end.index,2);
+  }
+});
+test('A separate fast beat does not get folded into a partial opening chord',()=>{
+  for(const mode of ['fixed','adaptive']){
+    const m=new ScoreFollower(passage([[48,60],60,62],.125),mode);
+    m.observe(strike([48],0));m.observe(strike([60],.09));
+    assert.deepEqual(m.results.map(r=>r.heard),[[48],[60]]);
   }
 });
 test('Fast timing uses distinct neighboring pitches, with no warning for jitter or unclear positions',()=>{
@@ -581,6 +760,42 @@ test('Wait rejects unconfirmed attacks, weak guesses and disputed tones until a 
   assert.equal(m.index,2);
   assert.deepEqual(offsets(m),[]);
 });
+test('Wait accepts independently confirmed repeats, never a tail, disputed note or competing pitch',()=>{
+  const m=new ScoreFollower(line([60,60,62]),'wait');
+  m.observe(strike([60],0));
+  const repeat=strike([60],.25);
+  repeat.evidence={...repeat.evidence,attack:true,restrike:60,verified:[],guide:null,strength:new Uint8Array(88)};
+  for(const e of [{...repeat,start:.04},{...repeat,removed:[60]},
+    {...repeat,evidence:{...repeat.evidence,attack:false}},
+    {...repeat,evidence:{...repeat.evidence,disputed:[60]}},
+    {...repeat,notes:[65],evidence:{...repeat.evidence,guide:60}}])m.observe(e);
+  assert.equal(m.index,1);
+  assert.ok(m.waitAttempts>=2);
+  m.observe(repeat);
+  assert.equal(m.index,2);
+  assert.equal(m.waitAttempts,0);
+});
+test('A local rise in Wait needs a recent, distinct return without competing evidence',()=>{
+  const back=strike([65],.32);
+  back.evidence={...back.evidence,attack:false,localRise:65,guide:undefined,verified:[]};
+  for(const previous of [67,65,77,[67,70]]){
+    const m=new ScoreFollower(line([65,previous,65]),'wait');
+    m.observe(strike([65],0));
+    m.observe(strike([previous].flat(),.16));
+    for(const hit of [{...back,start:.19},{...back,removed:[65]},{...back,added:[65]},
+        {...back,notes:[65,68]},{...back,evidence:{...back.evidence,disputed:[65]}}]){
+      m.observe(hit);
+      assert.equal(m.index,2);
+    }
+    m.observe(back);
+    assert.equal(m.index,previous===67?3:2);
+  }
+  const m=new ScoreFollower(line([65,67,65]),'wait');
+  m.observe(strike([65],0));
+  m.observe(strike([67],.16));
+  m.observe({...back,start:.8});
+  assert.equal(m.index,2);
+});
 test('Fixed and Adaptive ignore a stray opening key and a weak first attack',()=>{
   for(const mode of ['fixed','adaptive']){
     const m=new ScoreFollower(line(),mode);
@@ -595,6 +810,133 @@ test('Fixed and Adaptive ignore a stray opening key and a weak first attack',()=
     assert.equal(m.index,5);
     assert.deepEqual(offsets(m),[]);
     assert.equal(m.speed,1);
+  }
+});
+test('Fixed recovers only the missing opening beat and counts time from the first real hit',()=>{
+  for(const opening of [48,[48,55]]){
+    const m=new ScoreFollower(passage([opening,50,55,57,59,60]),'fixed');
+    m.observe(strike([50],3));
+    assert.equal(m.index,0);
+    m.observe(strike([55],3.25));
+    assert.equal(m.index,Array.isArray(opening)?0:3);
+    m.observe(strike([57],3.5));
+    assert.equal(m.index,4);
+    assert.equal(m.results[0].kind,'uncertain');
+    assert.deepEqual(m.results[0].heard,[]);
+    assert.equal(m.due(m.next),3.75);
+    assert.deepEqual(offsets(m),[]);
+  }
+});
+test('Fixed resolves a missed opening on the first distinct chord of an alternating passage',()=>{
+  const pitches=Array.from({length:24},(_,i)=>i%2?46:44).concat([[44,38],46,44,46]);
+  for(const missed of [true,false]){
+    const m=new ScoreFollower(passage(pitches,.12),'fixed');
+    if(!missed)m.observe(strike([46],.88)); // A stray key before a correct restart.
+    for(let i=missed?1:0;i<=24;i++)m.observe(strike([pitches[i]].flat(),1+i*.12));
+    assert.equal(m.index,25);
+    assert.equal(m.results[0].kind,missed?'uncertain':'correct');
+    assert.deepEqual(m.results[24].heard,[44,38]);
+    assert.ok(Math.abs(m.due(m.next)-4)<1e-8);
+    assert.deepEqual(offsets(m),[]);
+  }
+});
+test('Fixed resolves identical or overlapping opening chords without skipping a real repeat',()=>{
+  for(const pair of [[[56,68],[74,68]],[[60,64],[60,64]]]){
+    for(const missed of [true,false]){
+      const m=new ScoreFollower(passage([...pair,76,74]),'fixed');
+      for(let i=missed?1:0;i<3;i++)m.observe(strike(m.targets[i].notes,i*.25));
+      assert.equal(m.index,3);
+      assert.equal(m.results[0].kind,missed?'uncertain':'correct');
+      assert.equal(m.due(m.next),.75);
+    }
+  }
+});
+test('An extra pitch on a repeated opening cannot move the Fixed clock or manufacture late feedback',()=>{
+  const a=[62,66,70],b=[...a,60],gap=30/126;
+  for(const evidence of ['disputed','weak','removed','inferred','early']){
+    const seq=[a,a,b,a,a,...Array.from({length:32},(_,i)=>65+i%5)];
+    const m=new ScoreFollower(passage(seq,gap),'fixed');
+    for(const [i,t] of m.targets.entries()){
+      const h=strike(i===1?b:t.notes,1+t.start);
+      if(i===1){
+        if(evidence==='disputed')h.evidence.disputed=[60];
+        if(evidence==='weak'){h.evidence.strength[39]=1;h.evidence.verified=a}
+        if(evidence==='removed')h.removed=[60];
+        if(evidence==='inferred')h.added=[60];
+      }
+      m.observe(h);
+      assert.equal(m.index,i+1,evidence+' at strike '+(i+1));
+      assert.equal(m.results[0].kind,'correct');
+      assert.ok(Math.abs(m.due(t)-h.start)<1e-8);
+      assert.equal(m.paceHint,null);
+    }
+    assert.deepEqual(offsets(m),[]);
+  }
+});
+test('A complete opening chord with an extra tone counts now even if it sounds like chord two',()=>{
+  const a=[64,68,72],b=[...a,60];
+  const plan=passage([a,b,a,a,[63,67],70],.25);
+  for(const t of plan.attacks.slice(1))t.start+=.25;
+  for(const mode of ['fixed','adaptive','wait']){
+    const m=new ScoreFollower(plan,mode);
+    for(const [i,t] of m.targets.entries()){
+      m.observe(strike(i?t.notes:b,1+t.start));
+      assert.equal(m.index,i+1,mode+' at strike '+(i+1));
+      assert.equal(m.cueIndex(1+t.start),i+1);
+      assert.equal(m.results[0].start,1);
+    }
+    assert.deepEqual(offsets(m),[]);
+  }
+  // If the first strike really was missed, preserve the other reading.
+  const m=new ScoreFollower(plan,'fixed');
+  for(const t of m.targets.slice(1))m.observe(strike(t.notes,1+t.start));
+  assert.equal(m.index,plan.attacks.length);
+  assert.equal(m.results[0].kind,'uncertain');
+  assert.deepEqual(m.results[0].heard,[]);
+  assert.deepEqual(offsets(m),[]);
+});
+test('Fixed still recovers real missed starts when later chords contain the opening pitches',()=>{
+  const a=[62,66,70],b=[...a,60];
+  for(const notes of [[a,a,b,a,a,72,74,76],[55,58,[62,55],58,55,58],[a,79,[82,86,...a],79,a,83]]){
+    const m=new ScoreFollower(passage(notes,.24),'fixed');
+    for(const t of m.targets.slice(1))m.observe(strike(t.notes,1+t.start));
+    assert.equal(m.index,notes.length);
+    assert.deepEqual(m.results[0].heard,[]);
+    assert.ok(Math.abs(m.due(m.targets[0])-1)<1e-8);
+    assert.deepEqual(offsets(m),[]);
+  }
+});
+test('A stray opening key and an unconfirmed bass cannot overturn a correct restart',()=>{
+  for(const weak of ['disputed','inferred','unverified']){
+    const m=new ScoreFollower(passage([44,46,44,46,[44,38],46,48],.12),'fixed');
+    m.observe(strike([46],.88));
+    for(const [i,t] of m.targets.entries()){
+      const h=strike(i===2?[44,38]:t.notes,1+t.start);
+      if(i===2){
+        if(weak==='disputed')h.evidence.disputed=[38];
+        if(weak==='inferred')h.added=[38];
+        if(weak==='unverified')h.evidence.verified=[44];
+      }
+      m.observe(h);
+      assert.equal(m.index,i+1,weak);
+    }
+    assert.equal(m.anchor.time,1);
+    assert.deepEqual(offsets(m),[]);
+  }
+});
+test('Fixed rejects opening guesses from a lone, stale or disputed hit and honors a retry',()=>{
+  for(const variation of ['stale','weak','retry','distant','tempo']){
+    const m=new ScoreFollower(passage([48,50,52,53,55,57,59,60]),'fixed');
+    m.observe(strike([variation==='distant'?55:50],1));
+    if(variation==='tempo')m.setSpeed(1.1,1.1);
+    const hit=strike([variation==='distant'?57:52],variation==='stale'?4:1.25);
+    if(variation==='weak')hit.evidence.disputed=[52];
+    if(variation!=='retry')m.observe(hit);
+    assert.equal(m.index,0);
+    assert.equal(m.anchor,null);
+    m.observe(strike([48],5));
+    assert.equal(m.index,1);
+    assert.equal(m.anchor.time,5);
   }
 });
 test('An on-time substitution and the right next pitch stay local even when they form a later pair',()=>{
@@ -622,7 +964,7 @@ test('Progressively longer skips require two, three or four exact strikes before
     assert.deepEqual(offsets(m),[]);
   }
 });
-test('A tentative skip cannot block a local correction or keep the guide waiting in silence',()=>{
+test('A tentative skip cannot block a local correction or move the guide on timeout',()=>{
   for(const action of ['resume','timeout','speed','stop']){
     const m=new ScoreFollower(passage(Array.from({length:26},(_,i)=>40+i)));
     m.observe(strike([40],0));
@@ -635,7 +977,8 @@ test('A tentative skip cannot block a local correction or keep the guide waiting
       assert.deepEqual(m.results[1].heard,[41]);
     }else if(action==='timeout'){
       m.expire(1.5);
-      assert.ok(m.index>1&&m.index<10);
+      assert.equal(m.index,1);
+      assert.equal(m.cueIndex(1.5),1);
     }else if(action==='speed')m.setSpeed(1.2,.55);
     else m.close();
     assert.equal(m.recovery,null);
@@ -655,6 +998,37 @@ test('Repeated chords keep the local reading until the first distinct chord conf
     assert.equal(m.index,skip?8:6);
     assert.deepEqual(offsets(m),skip?[]:[[3,400]]);
     if(skip)assert.deepEqual(m.results.slice(3).map(r=>r.heard),[[],[],[51,55],[51,55],[53,57]]);
+  }
+});
+test('A long repeated figure stays local until a distinct pitch resolves a pause or a dropout',()=>{
+  for(const mode of ['fixed','adaptive'])for(const skipped of [false,true]){
+    const notes=[40,42,44,46,...Array.from({length:18},(_,i)=>52+2*(i%2)),58,60];
+    notes[11]=[54,62];
+    const m=new ScoreFollower(passage(notes,.125),mode);
+    for(let i=0;i<4;i++)m.observe(strike(m.next.notes,i*.125));
+    for(let i=0;i<8;i++){
+      m.observe(strike([52+2*(i%2)],(14+i)*.125));
+      assert.ok(m.index<=5+i,'repetitions alone cannot establish a skip');
+    }
+    m.observe(strike([skipped?58:52],22*.125));
+    m.expire(20);
+    assert.equal(m.index,skipped?23:13);
+    assert.equal(m.results.filter(r=>r.heard.length).length,13);
+    assert.equal(m.partial,null);
+    if(mode==='fixed')assert.equal(m.due(m.next),m.index*.125);
+  }
+});
+test('A shared pitch only confirms a distant move when the whole run fits its beats',()=>{
+  for(const mode of ['fixed','adaptive'])for(const local of [true,false]){
+    const m=new ScoreFollower(passage([48,50,52,54,56,58,60,62,50,64]),mode);
+    m.observe(strike([48],0));
+    const t=local?.25:1.5;
+    m.observe(strike([60],t));
+    m.observe(strike([62],t+.25));
+    assert.equal(m.index,1);
+    m.observe(strike([50],t+.5));
+    assert.equal(m.index,local?2:9);
+    if(mode==='fixed')assert.equal(m.due(m.next),m.index*.25);
   }
 });
 test('Paired deviations use the predictions before either beat moved the clock',()=>{

@@ -176,6 +176,81 @@ test('Dotted notes, double dots, a whole-measure rest and the 128th-note limit',
   assert.equal(current(d).type,'128th');
   assert.throws(()=>edit(d),/shortest/);
 });
+test('A tie can cross staves and bars in either direction without creating a hidden attack',()=>{
+  const tied=(staff,type)=>note('C',4,'quarter','<tie type="'+type+'"/>',staff,1);
+  for(const from of [1,2]){
+    const xml=wrap(tied(from,'start'),4,bar(tied(3-from,'stop')));
+    const d=read(xml,1),g=current(d),p=g.notes[0];
+    assert.equal(d.score.xml,xml);
+    assert.deepEqual(Array.from(d.score.attacks,a=>[a.staff,a.tick,a.until]),[[from,0,8]]);
+    assert.equal(c.importedPlan(d.score,120).attacks[0].end,1);
+    assert.equal(p.tieIn,d.score.bars[0].groups[0].notes[0].tieOut);
+    c.toggleTieBack(d,g,p);
+    const untied=read(serialize(d),1);
+    assert.equal(untied.score.attacks.length,2);
+    c.toggleTieBack(untied,current(untied),current(untied).notes[0]);
+    const again=read(serialize(untied),1);
+    assert.equal(again.score.attacks.length,1);
+    c.deletePitch(again,current(again),current(again).notes[0]);
+    assert.equal(again.source.root.querySelectorAll('tie,tied').length,0);
+  }
+  const reversed=read(wrap(forward(4)+tied(1,'stop')+rewind(8)+tied(2,'start')));
+  assert.equal(reversed.score.attacks.length,1);
+  assert.equal(reversed.score.attacks[0].until,8);
+});
+test('Tie resolution keeps separate voices independent and leaves unmatched attacks visible',()=>{
+  const tied=(staff,voice,type)=>note('C',4,'quarter','<tie type="'+type+'"/>',staff,voice);
+  for(const xml of [
+    wrap(tied(1,1,'start')+tied(2,2,'stop')),
+    wrap(tied(1,1,'start')+forward(4)+tied(2,1,'stop')),
+    '<score-partwise><part>'+bar(tied(1,1,'start'))+'</part><part>'+bar(forward(4)+tied(2,1,'stop'))+'</part></score-partwise>'
+  ]){
+    const d=read(xml);
+    assert.equal(d.score.attacks.length,2);
+    assert.ok(d.score.bars[0].groups.every(g=>!g.notes[0].stop));
+  }
+  const parallel=read(wrap(tied(2,1,'start')+rewind(4)+tied(1,1,'start')+tied(1,1,'stop')));
+  assert.deepEqual(Array.from(parallel.score.attacks,a=>[a.staff,a.until]),[[2,4],[1,8]]);
+});
+test('Tie to previous keeps the selected unison on the right staff after saving and reopening',()=>{
+  const key=staff=>note('C',4,'quarter','',staff,1);
+  for(const from of [1,2])for(const to of [1,2]){
+    const xml=wrap(key(from),4,bar(key(1)+rewind(4)+key(2)));
+    const d=read(xml,1,to-1);
+    c.toggleTieBack(d,current(d),current(d).notes[0]);
+    const again=read(serialize(d),1,to-1);
+    const g=current(again);
+    assert.equal(g.staff,to);
+    assert.equal(g.notes[0].stop,true);
+    assert.equal(again.score.bars[1].groups[2-to].notes[0].stop,false);
+    assert.deepEqual(Array.from(again.score.attacks,a=>[a.staff,a.tick,a.until]),[[from,0,8],[3-to,4,8]]);
+    c.toggleTieBack(again,g,g.notes[0]);
+    const removed=read(serialize(again));
+    assert.equal(removed.source.root.querySelectorAll('tie,tied').length,0);
+    assert.equal(removed.score.attacks.length,3);
+  }
+});
+test('Correcting a pitch with an unmatched tie stop preserves two separate attacks',()=>{
+  const flags=type=>'<tie type="'+type+'"/><notations><tied type="'+type+'"/></notations>';
+  const xml=wrap(note('C',4,'quarter',flags('start'))+note('D',4,'quarter',flags('stop')));
+  const d=read(xml,0,1),g=current(d);
+  assert.equal(d.score.xml,xml);
+  assert.equal(g.notes[0].stop,false);
+  assert.equal(d.source.root.querySelectorAll('[type="stop"]').length,2);
+  c.replacePitch(d,g,g.notes[0],c.pitchAtStep(28,'C',0));
+  const again=read(serialize(d),0,1);
+  assert.equal(again.source.root.querySelectorAll('tie[type="stop"],tied[type="stop"]').length,0);
+  assert.equal(again.source.root.querySelectorAll('tie[type="start"],tied[type="start"]').length,2);
+  assert.deepEqual(Array.from(again.score.attacks,a=>[a.notes[0],a.tick]),[[60,0],[60,4]]);
+  assert.equal(current(again).notes[0].stop,false);
+});
+test('Creating an intentional tie reuses an unmatched stop without duplicate MusicXML tags',()=>{
+  const d=read(wrap(note('C')+note('C',4,'quarter','<tie type="stop"/><notations><tied type="stop"/></notations>')));
+  c.toggleTie(d,current(d),current(d).notes[0]);
+  const again=read(serialize(d));
+  assert.equal(again.score.attacks.length,1);
+  for(const tag of ['tie','tied'])assert.equal(again.source.root.querySelectorAll(tag+'[type="stop"]').length,1);
+});
 test('Splits move the outside ties, merge restores them and playback has the right attacks',()=>{
   const tie=t=>'<notations><tied type="'+t+'"/></notations>';
   const mid='<notations><tied type="stop"/><tied type="start"/></notations>';

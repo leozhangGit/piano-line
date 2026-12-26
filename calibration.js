@@ -9,6 +9,8 @@ try{
     profileId=instruments.some(p=>p.id===stored.active)?stored.active:'';
     if([432,440,442].includes(stored.reference))$('reference').value=stored.reference;
     if(stored.model==='general-2')$('engine').value=stored.model;
+    if([...$('sensitivity').options].some(o=>o.value===stored.sensitivity))$('sensitivity').value=stored.sensitivity;
+    if(typeof stored.autoTempo==='boolean')$('auto').checked=stored.autoTempo;
   }else{
     const old=migrateProfile(JSON.parse(localStorage.getItem('piano-line.u1.v1')));
     if(old)instruments.push(old); // Leave previous preferences untouched.
@@ -39,12 +41,15 @@ function syncProfile(){
 }
 function savePreferences(){
   try{
-    localStorage.setItem(profileStore,JSON.stringify({instruments,active:profileId,model:$('engine').value,reference:+$('reference').value}));
+    localStorage.setItem(profileStore,JSON.stringify({instruments,active:profileId,
+      model:$('engine').value,reference:+$('reference').value,
+      sensitivity:$('sensitivity').value,autoTempo:$('auto').checked}));
     canSave=true;
   }catch{canSave=false}
   syncProfile();
 }
 $('engine').onchange=savePreferences;
+$('sensitivity').onchange=savePreferences;
 $('profileSource').onchange=()=>{
   profileId=$('profileSource').value;
   const p=instruments.find(p=>p.id===profileId);

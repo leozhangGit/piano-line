@@ -16,7 +16,9 @@ for(const take of ['E','G','H','I']){
   const buffer=fs.readFileSync(path.join(process.argv[2],take==='H'?'pairvalidation':'validation'+take,take+'.raw'));
   const x=Float32Array.from(new Int16Array(buffer.buffer,buffer.byteOffset,buffer.length/2),v=>v/32768);
   for(const [id,model] of [['v72',base],['v73strong',{...base,motion}]]){
-    const expected=render(legacy(original(id)),x),actual=render(create(model),x);
+    // Compare at the frozen benchmark sensitivity even if the app default changes.
+    const threshold=.008;
+    const expected=render(legacy(original(id),threshold),x),actual=render(create(model,threshold),x);
     assert.deepEqual(actual,expected);
     console.log(take,id,actual.length,'events identical');
   }

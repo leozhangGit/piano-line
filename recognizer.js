@@ -1845,9 +1845,13 @@ class OctaveEvidence{
 }
 
 
+// Medium admits softer attacks. Keep the extra pitch checks at the original
+// signal level so newly audible piano tails and damper sounds still face them.
+const mediumThreshold=.0055,quietAttackLimit=.0144;
+
 // Fixed analysis time base, independent of display refresh and microphone rate.
 class AttackGuide{
-  constructor(model,threshold=.008,reference=440){
+  constructor(model,threshold=mediumThreshold,reference=440){
     this.model=model;
     if(model.decoder){
       this.earlier=Array.from({length:3},()=>new Float32Array(800));
@@ -2033,7 +2037,7 @@ class AttackGuide{
     }
   }
   weakPitch(key,peak){
-    // At high sensitivity a damper thump can resemble an attack.
+    // A quiet damper thump can resemble an attack.
     // Require the full spectrum to agree and support a measured partial.
     if(this.classify(true)!==key)return false;
     const modes=this.model.keys[key-21][0];
@@ -2130,9 +2134,9 @@ class AttackGuide{
       const building=this.note&&this.rising&&flux>27&&t-this.last<.082;
       if(!building&&!this.repeat&&t-this.last>=(hit.peak>hit.initial*16 ? .080 : .058)){
         const prior=this.classify();
-        const note=this.bank&&prior&&hit.peak>=.0144?this.reconstruct(prior):prior;
-        // Below the medium gate, confirm pitch across three more hops.
-        if(hit.peak<.0144&&note&&hit.peak>=this.threshold*1.8){
+        const note=this.bank&&prior&&hit.peak>=quietAttackLimit?this.reconstruct(prior):prior;
+        // For a quiet attack, confirm pitch across three more hops.
+        if(hit.peak<quietAttackLimit&&note&&hit.peak>=this.threshold*1.8){
           if(!hit.check){
             hit.check={note,at:t};
             return;
@@ -2143,7 +2147,7 @@ class AttackGuide{
         this.pending=null;
         if(note===this.note&&!hit.burst&&hit.start-this.lastStrike<.135)return;
         if(note&&hit.peak>=this.threshold*1.8&&
-            (hit.peak>=.0144||this.weakPitch(note,hit.peak))){
+            (hit.peak>=quietAttackLimit||this.weakPitch(note,hit.peak))){
           this.lastStrike=hit.start;
           this.note=note;
           return {note,start:hit.start,db:20*Math.log10(hit.peak),at:t};
@@ -2845,7 +2849,27 @@ class KeyTracker extends HarmonicFit{
     const prior=Math.max(this.peaks[(q.anchor-5)&31],this.peaks[(q.anchor-4)&31]);
     const attack=!!(q.guide||q.repeat||burst>Math.max(32,1.6*prior)||
       Math.max(early.rms,late.rms)>Math.max(1.7*pre.rms,2*this.threshold));
-    return {strength,attack,guide:q.guide?.note,verified:[],disputed:[]};
+    // A fresh hammer on a ringing key can be clear in several harmonics
+    // without doubling the overall level. Preserve the independent repeat
+    // detector's decision for Practice only. No written pitch is used here.
+    const n=q.repeat??(this.lastAccepted.length===1?this.lastAccepted[0]:null);
+    let restrike;
+    if(attack&&n&&(!q.guide||q.guide.note===n)){
+      const elapsed=q.start-this.keys[n-21].last;
+      if(elapsed>=.085&&elapsed<=.60&&(q.repeat||strength[n-21]<2&&!q.guide&&
+          (this.renewal(n,q.anchor+5)||q.memory?.added.includes(n)&&this.guide.classify(true)===n)))restrike=n;
+    }
+    // A quick return to a key under another ringing note can have a
+    // strong local onset without a rise in total power. Require a new
+    // fundamental in both windows. This is not a timing reference.
+    let localRise;
+    if(!attack&&q.local&&n&&strength[n-21]>=2&&q.start-this.keys[n-21].last<=.60){
+      const k=Math.round(this.reference*2**((n-69)/12)*4096/44100);
+      const fundamental=frame=>Math.max(frame.mag[k-1],frame.mag[k],frame.mag[k+1]);
+      if(Math.min(fundamental(early),fundamental(late))>Math.max(4*fundamental(pre),.15*q.peak)&&
+          Math.min(early.level[n-21],late.level[n-21])>4*pre.level[n-21])localRise=n;
+    }
+    return {strength,attack,guide:q.guide?.note,restrike,localRise,verified:[],disputed:[]};
   }
   // Monitor independent partials while other keys enter or leave. A partial
   // shared with a stronger neighbor is poor evidence that a note is held.
@@ -2881,11 +2905,25 @@ class KeyTracker extends HarmonicFit{
     const guide=this.guide.step();
     this.propose(guide,this.measure());
     const q=this.queue[0];
+    // A confirmed onset and the current spectrum can agree on a single
+    // pitch before the polyphonic solver has its full 12-hop window.
+    // Send a display-only message, never a note or a keyboard change.
+    if(this.practice&&this.preview&&!this.flushing&&!this.waiting&&q&&!q.previewChecked&&
+        (q.guide||q.repeat)&&this.tick-q.anchor<12&&q.start-this.lastStrike>=.085){
+      q.previewChecked=true;
+      const n=q.guide?.note??q.repeat;
+      if(n===this.guide.classify(true)){
+        q.previewSent=true;
+        this.preview({preview:true,candidate:{early:true,start:q.start,notes:[n],
+          evidence:{guide:n,attack:true,verified:[]}}});
+      }
+    }
     let hit;
     const releases=[];
     if(q&&this.tick-q.anchor>=12){
       this.queue.shift();
       const notes=this.decide(q);
+      if(!notes?.length&&q.previewSent)this.preview({preview:true,candidate:null});
       if(notes?.length){
         this.lastAccepted=notes;
         this.lastLevel=q.peak;
@@ -3047,7 +3085,13 @@ class ForecastTracker extends KeyTracker{
       plan.initial=event.notes.map(n=>event.releases.some(r=>r.note===n)?Infinity:this.logits[n-21]);
     }
     this.waiting={event,plan,tick:this.tick,delayed:[]};
-    this.preview?.({preview:true,sounding:event.sounding.slice()});
+    // Practice may preview one more position while this particular attack
+    // is being verified. Sustained keys in "sounding" are not new attacks.
+    if(this.preview){
+      const preview={preview:true,sounding:event.sounding.slice()};
+      if(this.practice)preview.candidate={start:event.start,notes:event.notes.slice(),evidence:event.evidence};
+      this.preview(preview);
+    }
   }
   finish(send){
     if(this.flushing)return;
@@ -3330,7 +3374,7 @@ class GeneralPiano2 extends GeneralPiano1{
 
 // A saved profile changes tuning for the entire detector. Only calibrated
 // notes use measured partials to track fresh energy and independent releases.
-function createDetector(model,threshold=.008,reference=440,profile=null){
+function createDetector(model,threshold=mediumThreshold,reference=440,profile=null){
   if(!model?.verification)throw Error('General piano weights required');
   const Detector=model.motion?GeneralPiano2:GeneralPiano1;
   const detector=new Detector(model,threshold,reference);
@@ -3359,6 +3403,10 @@ if(typeof AudioWorkletProcessor!=='undefined'){
       const {model,threshold,reference,profile}=options.processorOptions;
       this.live=true;
       this.port.onmessage=({data})=>{
+        if(data==='skip'&&this.detector?.practice){
+          this.skipThrough=this.detector.count/44100;
+          return;
+        }
         if(data==='finish'&&this.detector instanceof KeyTracker){
           // Drain pending spectral windows even if Stop follows the last key.
           const duration=this.detector.count/44100;
@@ -3377,7 +3425,12 @@ if(typeof AudioWorkletProcessor!=='undefined'){
       this.detector=createDetector(model,threshold,reference,profile);
       this.detector.practice=!!options.processorOptions.practice;
       this.nextClock=0;
-      this.send=event=>this.port.postMessage(event);
+      this.send=event=>{
+        if(event.note&&event.start<=this.skipThrough){
+          // Preserve live keyboard and release updates for a delayed note.
+          this.port.postMessage({sounding:event.sounding,releases:event.releases});
+        }else this.port.postMessage(event);
+      };
       this.detector.preview=this.send;
     }
     process(inputs){
@@ -3394,7 +3447,7 @@ if(typeof AudioWorkletProcessor!=='undefined'){
         }
       }else{
         this.detector.feed(input,sampleRate,this.send);
-        // Run the guide on the microphone sample clock even in silence.
+        // Measure timing on the microphone sample clock even in silence.
         // Main-thread frames and the pitch verifier can arrive much later.
         if(this.detector.practice&&this.detector.count>=this.nextClock){
           this.nextClock=this.detector.count+1536;

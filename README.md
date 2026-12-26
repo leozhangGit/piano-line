@@ -13,6 +13,8 @@ Open **Settings → Piano recognition**. The selected model drives the grand sta
 
 Both models share the same acoustic analysis and tracking code. The second adds an octave check. Recognition runs locally. Microphone estimates can vary with the piano, room, tuning, dynamics, pedal and device.
 
+Start with **Medium** sensitivity for Record and Practice. Try **High** if quiet strikes are still missed, or **Low** if room noise triggers extra notes. Stop the microphone before changing sensitivity. The browser remembers your sensitivity and **Auto-detect recording tempo** choices when local storage is available.
+
 ## Calibrating a piano
 
 1. Position your microphone where you normally practice. In Settings, choose the nearest reference pitch if you know it. The default is A4 at 440 Hz.
@@ -48,11 +50,13 @@ The demo, keyboard, bar preview and score playback share one piano sound. Playba
 
 MusicXML hairpins and common directions such as *cresc.* and *dim.* change the strength of successive notes. Held and tied notes keep ringing naturally. When a hairpin has no target marking, playback moves about one dynamic step and holds the new level. These adjustments leave the saved notes and their markings intact.
 
+A tie can cross staves within the same part and voice. Playback sustains the pitch and Practice follows the staff where the note began. If the beginning of a tie is missing, its ending is treated as a visible, playable note.
+
 ## Recording and practice
 
 ### Record
 
-**Record** transcribes the microphone in real time. After three or more recognized attacks, stopping opens an **Interpreted** copy by default. Use **Library** to switch between the two versions.
+**Record** starts at the displayed tempo and transcribes the microphone in real time. Automatic tempo detection adjusts the estimate as you play. Entering a tempo while recording turns off automatic detection. After three or more recognized attacks, stopping opens an **Interpreted** copy by default. Use **Library** to switch between the two versions.
 
 - **Original** keeps the detected onsets and releases for playback, including your timing and tempo changes. The live staff remains a sixteenth-note approximation.
 - **Interpreted** looks across a phrase for a steady or gradually changing pulse. It can group near-simultaneous pitches, write dotted rhythms and eighth-note triplets, and reduce clutter from overlapping resonance. The two staves have independent durations. Play, practice, edit, print or export this copy as MusicXML.
@@ -65,17 +69,23 @@ Open MusicXML or choose a take. Scroll to the desired first row, choose **Both h
 
 | Mode | What happens |
 | --- | --- |
-| Adaptive | Starts when it recognizes the opening notes and learns your pace over several beats. The blue cue continues through silence. Longer skips need more matching strikes, so one wrong note is less likely to send you into another phrase. |
-| Fixed | Starts when it recognizes the opening note or part of the opening chord. It keeps the chosen tempo, including tempo changes written into the music. Use this to practice a steady beat. |
-| Wait | Holds the cue until the app can confirm each pitch. You can complete a chord over multiple tries. If a note stays blue, try it again or use **Skip**. There are no pitch or timing warnings. |
+| Adaptive | Starts when it recognizes the opening notes and learns your pace over several beats. After a long pause, resume on the blue notes at your learned pace. |
+| Fixed | Keeps the chosen tempo, including written tempo changes. If the microphone misses the opening note, the following strikes can establish the beat. A repeating opening may need a distinct pitch or chord to resolve your place. |
+| Wait | Holds the cue until the app can confirm each pitch. For chords larger than five notes, play the remaining blue notes individually. If a note stays blue, try it again or use **Skip**. Only strikes after Skip count toward the next position. There are no pitch or timing warnings. |
 
-Blue shows what to play. Green means a pitch matched. Gray means the sound or position was unclear, including silence. Purple marks an explicit skip. Red suggests a pitch to check and requires strong evidence. **Feedback legend** explains the colors while you practice or review.
+The library remembers a tempo you set before or during Practice for that score. Adaptive's learned pace lasts only for the session. In Wait, a tempo change applies to playback. The original MusicXML tempo markings stay intact.
+
+Blue shows what to play next. Pausing keeps your place in all three modes. In Fixed and Adaptive, blue can briefly point one note or chord ahead while the app checks a matching strike on the same row. Fast single notes can get this preview as soon as two pitch checks agree. If you scroll away, the next confirmed progress brings your row back into view. If you skip a note, subsequent strikes can establish where you are. Longer skips require more matching strikes.
+
+Green means a pitch matched. Gray means the sound or position was unclear, including a possible missed note. Purple marks an explicit skip. Red suggests a pitch to check and requires strong evidence. **Feedback legend** explains the colors while you practice or review.
 
 Orange arrows show **← Early** or **Late →** for the start of a note or chord. The number beside an arrow estimates the difference in milliseconds, rounded to the nearest 10 ms. In crowded passages, tap an arrow or an orange note to read the number below the staff. This also works after stopping. A clear strike can earn timing feedback even if some pitches are uncertain. Ringing strings, fast passages and uncertain score positions can leave a beat unmarked.
 
-Fixed measures every strike against the beat set by the opening note. Matching can follow a sequence that drifts ahead or behind without moving that beat. A late strike does not reset the clock. At 60 BPM, a quarter note played 400 ms early or late can show the full difference in either direction. When a repeated pitch could belong to a neighboring beat, Fixed withholds the arrow until the position is clear again. For slower practice, lower the tempo before starting.
+Fixed measures every strike against the beat established at the start. A late strike does not reset the clock. At 60 BPM, a quarter note played 400 ms early or late can show the full difference in either direction. When individual arrows become unreliable, a sustained difference can show as “Playing slower than target” or “Playing faster than target” below the staff. “Behind the beat” or “Ahead of the beat” means the difference persists even at a steady pace. For slower practice, lower the tempo before starting.
 
-Adaptive compares each attack with the beat it predicted before you played it. It makes only a small tempo adjustment after the first interval. Two consistent intervals can establish a new pace. Once the beat is established, the cue can move one position during a short hesitation and still credit a matching return for about two seconds. Longer silences let the clock continue through the music.
+After an unclear beat, Fixed can resume timing guidance once four clear, distinct pitches establish a consistent offset. It leaves the uncertain interval ungraded.
+
+Adaptive compares each attack with the beat it predicted before you played it. It makes only a small tempo adjustment after the first interval. Two consistent intervals can establish a new pace. A hesitation of up to about two seconds can still show a late arrow. After a longer pause, a matching strike starts a fresh beat at the learned pace.
 
 For quarter notes at 120 BPM, Fixed checks differences over about 65 ms and Adaptive over about 80 ms. In a fast run, both modes can check smaller differences when the surrounding notes make the position clear. An arrow may appear one note later while the app confirms the timing. When the hands land slightly apart, the app checks for missing chord tones before advancing to a repeated note.
 

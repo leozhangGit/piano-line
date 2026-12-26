@@ -207,14 +207,14 @@
 <label>Show note names<input id="labels" type="checkbox"></label>
 <label>Hand split<select id="split"><option value="55">G3</option><option selected value="60">Middle C</option><option value="65">F4</option></select></label>
 <label>Reference pitch<select id="reference"><option value="432">A4 = 432 Hz</option><option selected value="440">A4 = 440 Hz</option><option value="442">A4 = 442 Hz</option></select></label>
-<label>Auto-detect tempo<input id="auto" type="checkbox" checked></label>
+<label>Auto-detect recording tempo<input id="auto" type="checkbox" checked></label>
 <h3>Piano recognition</h3>
 <label>Model<select id="engine" aria-describedby="modelHelp">
 <option value="general-1">General Piano Model 1</option>
 <option value="general-2">General Piano Model 2</option>
 </select></label>
 <p id="modelHelp"></p>
-<label>Sensitivity<select id="sensitivity"><option value=".018">Low</option><option selected value=".008">Medium</option><option value=".003">High</option></select></label>
+<label>Sensitivity<select id="sensitivity"><option value=".018">Low</option><option selected value=".0055">Medium</option><option value=".003">High</option></select></label>
 <div class="chord-test">
 <button type="button" id="test" aria-describedby="testHelp"><svg><use href="#play"/></svg><span>Test chord</span></button>
 <button type="button" id="result" aria-live="polite" aria-haspopup="dialog" aria-controls="soundTest" hidden></button>
@@ -318,20 +318,20 @@
 <script src="piano-test.js?v=202714d2d6c8"></script>
 <script src="models/general-1.js?v=aa5bc0f301ce"></script>
 <script src="models/general-2.js?v=223be977b485"></script>
-<script src="recognizer.js?v=a933c3a8173c" id="recognizerScript"></script>
+<script src="recognizer.js?v=a2bfa202d9bc" id="recognizerScript"></script>
 <script src="voice.js?v=0ec4fd6940b6"></script>
-<script src="app.js?v=17fafd6782c9"></script>
-<script src="playback.js?v=355e25cfb744"></script>
+<script src="app.js?v=b326be2c1ca8"></script>
+<script src="playback.js?v=ffff5ef3dd26"></script>
 <script src="musicxml.js?v=9d197bc2ef5c"></script>
 <script src="export.js?v=0b444ec45f62"></script>
-<script src="import.js?v=c6f7b235b631"></script>
-<script src="follower.js?v=bd21154fc948"></script>
-<script src="follow.js?v=b898e9f0faf9"></script>
+<script src="import.js?v=ad13bd9f764f"></script>
+<script src="follower.js?v=0aa61d42cc68"></script>
+<script src="follow.js?v=c496a1cab3c8"></script>
 <script src="piano-profile.js?v=29b670c9ab2b"></script>
-<script src="calibration.js?v=1ae6c4a01bbf"></script>
+<script src="calibration.js?v=ce7404cd73e6"></script>
 <script src="sound-test.js?v=a9cad22a3037"></script>
-<script src="edit-score.js?v=749347c778f9"></script>
-<script src="edit-rhythm.js?v=7fea1d51923b"></script>
+<script src="edit-score.js?v=a7b1bde90d46"></script>
+<script src="edit-rhythm.js?v=4a0c3164e9a8"></script>
 <script src="editor.js?v=13dfbf549efb"></script>
 <script src="library.js?v=079aaeb9edc2"></script>
 </body></html>

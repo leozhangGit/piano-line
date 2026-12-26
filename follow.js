@@ -1,6 +1,8 @@
 'use strict';
 let practice=null;
 const outcomeLabels={correct:'Pitch matched',timing:'Timing to check',wrong:'Pitch to check',uncertain:'Unclear signal',skipped:'Skipped',expected:'Next'};
+const paceHints={slower:'Playing slower than target',faster:'Playing faster than target',
+  behind:'Behind the beat',ahead:'Ahead of the beat'};
 function clearPractice(){
   practice=null;
   $('practiceTiming').textContent='';
@@ -23,7 +25,10 @@ function practiceMatcher({tick,hand}){
 }
 $('skipPractice').onclick=()=>{
   if(!practice?.active||!practice.matcher.wait)return;
-  practice.matcher.skip();
+  practice.matcher.skip(practice.clock);
+  // The worklet also covers the fraction of a clock tick since the last
+  // update. Advance the UI immediately, even if the microphone is silent.
+  liveProcessor?.port.postMessage('skip');
   updatePractice();
 };
 function startPractice(passage){
@@ -191,6 +196,23 @@ function moveCue(previous,marks,distance){
     ]:[{opacity:.1},{opacity:.5}],{duration:90,easing:'ease-out'});
   });
 }
+function practiceRow(p,target){
+  return p.heads.get(tickKey(target.tick))?.[0]?.index;
+}
+function practiceCue(p){
+  const m=p.matcher,cue=m.cueIndex(p.clock);
+  // Even a matching preview must not send the child to the next line.
+  if(!p.active||cue===m.index)return m.index;
+  const row=practiceRow(p,m.next);
+  return row!==undefined&&practiceRow(p,m.targets[cue])===row?cue:m.index;
+}
+function waitPrompt(m){
+  if(m.next.notes.length>5)return m.partial?'Play the remaining blue notes one at a time':
+    'Large chord · You can play the blue notes one at a time';
+  if(m.waitAttempts>=2)return m.next.notes.length===1?'Try the blue note again':
+    'Try the blue notes again, one at a time';
+  return 'Play the blue notes at your pace';
+}
 function paintPractice(){
   const p=practice,m=p.matcher;
   let confirmed;
@@ -220,20 +242,26 @@ function paintPractice(){
   for(const row of p.timingRows)layoutTiming(row,p.width);
   p.timingRows.clear();
   const previous=p.expected,oldCue=p.cue;
-  const cue=m.cueIndex(p.clock);
+  const cue=practiceCue(p);
   const changed=cue!==oldCue||p.partial!==m.partial||!previous.length;
+  const progressed=m.index!==p.lastIndex||(m.wait&&m.partial&&m.partial!==p.partial);
+  p.lastIndex=m.index;
   p.partial=m.partial;
   p.cue=cue;
   if(p.active&&m.next){
-    const target=m.targets[p.cue];
+    const target=m.next;
     if(changed){
-      p.expected=markTarget({target,kind:'expected'});
-      if(m.adaptive)moveCue(previous,p.expected,cue-oldCue);
+      p.expected=markTarget({target:m.targets[cue],kind:'expected'});
+      if(!m.wait)moveCue(previous,p.expected,cue-oldCue);
     }
-    const index=p.heads.get(tickKey(target.tick))?.[0]?.index;
-    if(index!==undefined&&index!==p.row){
+    // Scrolling and the displayed tempo use the established position.
+    const index=practiceRow(p,target);
+    // Allow a swipe to inspect the score. Bring the active row back only
+    // on real progress, never on a preview, a timer or an uncertain retry.
+    const offscreen=index<firstRow||index>=firstRow+visibleRows;
+    if(index!==undefined&&(index!==p.row||progressed&&offscreen)){
       // The chosen passage has its own first row, even after a layout change.
-      centerScoreRow(index,p.row>=0,Math.floor(p.startBar/perRow));
+      centerScoreRow(index,p.row>=0&&index!==p.row,Math.floor(p.startBar/perRow));
       p.row=index;
     }
     p.displayedSpeed=m.speed;
@@ -241,8 +269,9 @@ function paintPractice(){
     const factor=written?written.bpm/imported.tempos[0].bpm:1;
     const tempo=Math.round(p.bpm*m.speed*factor)+' BPM';
     const modeLabel=m.adaptive?'Adaptive':'Fixed';
-    $('practiceInfo').textContent=m.wait?'Play the blue notes at your pace':
-      (m.anchor?modeLabel:'Play the blue notes')+' · '+tempo;
+    p.waitAttempts=m.waitAttempts;
+    $('practiceInfo').textContent=m.wait?waitPrompt(m):
+      (m.anchor?modeLabel:'Play the blue notes')+' · '+tempo+(m.paceHint?' · '+paceHints[m.paceHint]:'');
     const timing=m.results.at(-1)?.timing?m.results.at(-1):confirmed??m.results.at(-2);
     if(timing?.timing&&p.lastTiming!==timing){
       p.lastTiming=timing;
@@ -256,13 +285,13 @@ function paintPractice(){
 }
 function updatePractice(){
   const p=practice,m=p.matcher;
-  // The guide moves on the audio clock. Only finalizing unmatched
-  // targets is delayed to let the verifier finish an in-flight attack.
+  // Leave time for the detector to deliver the other hand of a chord.
   if(!p.finishing)m.expire(p.clock-.40);
   if(p.clock>=p.hideTiming){
     $('practiceTiming').textContent='';
     p.hideTiming=undefined;
   }
   if(!m.next){stop();return}
-  if(p.cue!==m.cueIndex(p.clock)||p.partial!==m.partial||p.revision!==m.revision||m.index!==p.painted||m.speed!==p.displayedSpeed)paintPractice();
+  if(p.cue!==practiceCue(p)||p.partial!==m.partial||p.revision!==m.revision||
+      m.index!==p.painted||m.speed!==p.displayedSpeed||m.waitAttempts!==p.waitAttempts)paintPractice();
 }

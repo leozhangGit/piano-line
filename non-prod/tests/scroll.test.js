@@ -79,3 +79,80 @@ test('Follow remembers the selected MusicXML measure across permission and layou
   run('perRow=2;redrawPractice()');
   assert.equal(staff.scrollTop,360);
 });
+
+test('Wait explains large chords, preserves progress, and clears retry hints after a match',()=>{
+  const {run,elements}=score();
+  elements.followMode={value:'wait'};
+  run(`plan={attacks:[{tick:0,start:0,notes:[48,52,55,60,64,67,72]},
+    {tick:64,start:1,notes:[62]},{tick:128,start:2,notes:[64]}]};
+    markTarget=()=>[];startPractice(practiceStart())`);
+  const m=run('practice.matcher'),update=run('updatePractice'),info=elements.practiceInfo;
+  assert.match(info.textContent,/Large chord/);
+  m.hear([48,52,55,60,64],1);update();
+  assert.match(info.textContent,/remaining blue notes/);
+  m.hear([67],3);m.hear([72],5);update();
+  assert.equal(m.index,1);
+  assert.match(info.textContent,/at your pace/);
+  m.hear([61],6);m.hear([61],7);update();
+  assert.match(info.textContent,/Try the blue note again/);
+  m.hear([62],8);update();
+  assert.match(info.textContent,/at your pace/);
+});
+
+test('After a swipe, only new confirmed progress brings an offscreen cue back',()=>{
+  for(const mode of ['adaptive','fixed','wait']){
+    const {run,staff,elements}=score();
+    elements.followMode={value:mode};
+    staff.children[1].heads=[64,68,72,76].map(tick=>({tick}));
+    run(`plan={attacks:[64,68,72,76].map((tick,i)=>({tick,start:i*.5,notes:[60+i]}))};
+      markTarget=()=>[];goToRow(1,false);startPractice(practiceStart())`);
+    const p=run('practice'),m=p.matcher,update=run('updatePractice');
+    m.hear([60],1);update();
+    run('goToRow(3,false)');
+    p.clock=1.65;m.preview({notes:[61],start:1.5});update();
+    assert.equal(staff.scrollTop,540);
+    m.hear([61],1.5);update();
+    assert.equal(staff.scrollTop,180);
+    run('goToRow(0,false)');
+    m.hear([62],2);update();
+    assert.equal(staff.scrollTop,0,'already visible');
+  }
+});
+test('Blue stays with the player through tempo drift and pauses at line breaks',()=>{
+  for(const mode of ['adaptive','fixed','wait'])for(const pace of [.9,1,1.1]){
+    const {run,staff,elements}=score();
+    elements.followMode={value:mode};
+    staff.children.forEach((row,i)=>{
+      row.heads=Array.from({length:16},(_,j)=>({tick:i*64+j*4}));
+    });
+    run(`plan={attacks:Array.from({length:96},(_,i)=>({start:i*.125,tick:i*4,notes:[48+i%24]}))};
+      markTarget=()=>[];goToRow(1,false);startPractice(practiceStart())`);
+    const p=run('practice'),m=p.matcher,update=run('updatePractice');
+    assert.equal(m.targets.length,80);
+    for(const [i,t] of m.targets.entries()){
+      const row=1+Math.floor(i/16),last=i%16===15;
+      const start=1+i*.125/pace+(i>=31?8:0);
+      const hit={notes:t.notes,start,evidence:{verified:t.notes,attack:true,disputed:[]}};
+      const check=preview=>{
+        update();
+        assert.equal(m.index,i);
+        assert.equal(p.cue,preview&&mode!=='wait'&&i>0&&!last?i+1:i);
+        assert.equal(p.row,row);
+        assert.equal(staff.scrollTop/180,Math.max(1,Math.min(3,row-1)));
+      };
+      p.clock=start+.14;
+      check(false);
+      m.preview(hit);
+      p.clock=start+.18;
+      check(true);
+      m.observe(hit);
+      assert.equal(m.index,i+1);
+      if(mode==='fixed')assert.equal(m.due(t),1+i*.125);
+      if(m.next){
+        p.clock=start+.24;
+        update();
+        assert.equal(p.cue,i+1);
+      }
+    }
+  }
+});

@@ -180,9 +180,14 @@ function connectProcessor(ctx,node,forPractice){
       stop();
       return;
     }
-    sounding=e.sounding;
-    current=pitch=sounding.at(-1)??null;
-    if(e.preview)return;
+    if(e.sounding){
+      sounding=e.sounding;
+      current=pitch=sounding.at(-1)??null;
+    }
+    if(e.preview){
+      if(mode==='follow'&&!practice.finishing)practice.matcher.preview(e.candidate);
+      return;
+    }
     if(mode==='live'){
       if(trackedTake.receive(e))pinAttack(events,scoreTempo());
     }else if(e.note)practice.matcher.observe(e);
@@ -197,7 +202,9 @@ function connectProcessor(ctx,node,forPractice){
 }
 function begin(next){
   clearPractice();
+  const displayedBpm=scoreTempo();
   leaveImported();
+  if(next==='live')setTempoValue(displayedBpm);
   events=[];current=pitch=openEvent=null;
   if(next==='live')trackedTake=new TrackedTake(events);
   lastScore='';firstRow=0;
@@ -250,7 +257,7 @@ function demo(){
 }
 function update(now){
   const elapsed=(now-start)/1000;
-  if(now===start||elapsed-lastFrameSeconds>=.027){
+  if(mode==='follow'||now===start||elapsed-lastFrameSeconds>=.027){
     if(mode==='demo'){
       time+=(elapsed-lastFrameSeconds)*tempoBpm/demoBpm;
       demo();
@@ -291,6 +298,7 @@ async function startMicrophone(follow){
   const passage=follow&&!running?practiceStart():null;
   stop();
   if(running)return;
+  const initialPlan=plan;
   if(follow){
     passage.matcher=practiceMatcher(passage);
   }
@@ -317,8 +325,12 @@ async function startMicrophone(follow){
     stream.getAudioTracks()[0].onended=()=>{if(id===request)fail(new Error())};
     input=ctx.createMediaStreamSource(media);
     connectProcessor(ctx,input,follow);
-    if(follow)startPractice(passage);
-    else begin('live');
+    if(follow){
+      // A manual tempo edit during the permission dialog can update the
+      // playback plan. Keep the selected starting bar and hand.
+      if(plan!==initialPlan)passage.matcher=practiceMatcher(passage);
+      startPractice(passage);
+    }else begin('live');
   }catch(error){if(id===request)fail(error)}
 };
 $('demo').onclick=()=>{
@@ -337,7 +349,7 @@ function syncPreferences(){
   $('tempoLabel').textContent=following?'Practice tempo':live?'Recording tempo':mode==='demo'?'Demo tempo':'Playback tempo';
   $('tempoHelp').textContent=following
     ? $('followMode').value==='wait'?'Wait mode advances as you play. Tempo changes apply to playback.':
-      $('followMode').value==='adaptive'?'Adaptive keeps moving through missed notes and adjusts to your pace. Set the starting tempo here.':
+      $('followMode').value==='adaptive'?'Adaptive follows your pace and uses the next notes to confirm skips. Set the starting tempo here.':
       'Fixed keeps this tempo after the first strike, including written tempo changes.'
     : live
     ? 'A manual BPM turns off automatic detection for the microphone. Changes apply to new notes.'
@@ -367,8 +379,11 @@ function applyTempo(value){
     $('bpm').value=scoreTempo();
     return;
   }
-  if(mode==='live')$('auto').checked=false;
-  if(mode==='follow')practice.matcher.setSpeed(bpm/practice.bpm,practice.clock);
+  if(mode==='live'&&$('auto').checked){
+    $('auto').checked=false;
+    savePreferences();
+  }
+  if(mode==='follow'&&!practice.matcher.wait)practice.matcher.setSpeed(bpm/practice.bpm,practice.clock);
   setTempoValue(bpm);
   updatePreferences();
 }
@@ -383,6 +398,7 @@ $('bpm').onkeydown=event=>{
 $('slower').onclick=()=>applyTempo(scoreTempo()-5);
 $('faster').onclick=()=>applyTempo(scoreTempo()+5);
 $('auto').onchange=()=>{
+  savePreferences();
   if(mode==='live'){
     if(!$('auto').checked)setTempoValue(estimateTempo(events)||tempoBpm);
     $('bpm').value=scoreTempo();

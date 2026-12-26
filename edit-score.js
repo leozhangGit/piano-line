@@ -117,6 +117,8 @@ function removeTie(note,type){
   }
 }
 function putTie(note,type){
+  // An excerpt may already contain an unmatched tag in this direction.
+  removeTie(note,type);
   const after=['instrument','footnote','level','voice','type','dot','accidental','time-modification','stem','notehead','staff','beam','notations','lyric'];
   if(type==='stop')after.unshift('tie');
   inOrder(note,'tie',after).setAttribute('type',type);
@@ -124,19 +126,41 @@ function putTie(note,type){
   const before=Array.from(container.children).find(n=>n.localName!=='tied'||type==='stop');
   xmlInsert(container,'tied',before||null).setAttribute('type',type);
 }
-function unlinkPitch(draft,g,p){
-  const {nodes}=draft.source;
-  for(const type of ['start','stop']){
-    if(!p[type])continue;
-    const forward=type==='start';
-    const other=neighborGroups(draft,g,forward)[0]?.notes.find(n=>n.midi===p.midi);
-    removeTie(nodes.get(p),type);
-    removeTie(nodes.get(other),forward?'stop':'start');
+// Use the imported pair for existing ties, including a change of staff.
+// For a new tie require an adjacent tone from the same part and voice.
+function tiePeer(draft,g,p,forward){
+  const {source,index,score}=draft;
+  if(forward&&p.start)return source.ties.get(p.tieOut)?.to;
+  if(!forward&&p.stop)return source.ties.get(p.tieIn)?.from;
+  const bar=score.bars[index],tick=bar.start+g.at+(forward?g.size:0);
+  const part=source.nodes.get(p).parentNode.parentNode;
+  const candidates=[];
+  for(const b of [bar,score.bars[index+(forward?1:-1)]]){
+    for(const group of b?.groups??[]){
+      if(group.voice!==g.voice||
+          notationTime(b.start+group.at+(forward?0:group.size))!==notationTime(tick))continue;
+      const note=group.notes.find(n=>n.key===p.key);
+      if(!note||(forward?note.stop:note.start)||source.nodes.get(note).parentNode.parentNode!==part)continue;
+      if(group.staff===g.staff)return {group,note};
+      candidates.push({group,note});
+    }
   }
+  if(candidates.length===1)return candidates[0];
+}
+function unlinkPitch(draft,p){
+  const {nodes,ties}=draft.source;
+  // The playable note may hide a dangling stop in the original XML.
+  // Clear both directions on this node, but only touch actual paired peers.
+  removeTie(nodes.get(p),'start');
+  removeTie(nodes.get(p),'stop');
+  removeTie(nodes.get(ties.get(p.tieOut)?.to.note),'stop');
+  removeTie(nodes.get(ties.get(p.tieIn)?.from.note),'start');
 }
 function toggleTie(draft,g,p){
+  toggleTiePair(draft,p,tiePeer(draft,g,p,true)?.note);
+}
+function toggleTiePair(draft,p,other){
   const {nodes}=draft.source;
-  const other=neighborGroups(draft,g,true)[0]?.notes.find(n=>n.midi===p.midi);
   if(p.start){
     removeTie(nodes.get(p),'start');
     removeTie(nodes.get(other),'stop');
@@ -192,7 +216,7 @@ function replacePitch(draft,g,p,pitch,force=false){
   // original pitch element, including any engraving metadata on the note.
   if(p?.key===pitch.key){writeAccidental(node,pitch.alter,force);return}
   checkPitch(g,pitch,p);
-  if(p)unlinkPitch(draft,g,p);
+  if(p)unlinkPitch(draft,p);
   if(p&&pitchParts(p.key).step===pitchParts(pitch.key).step){
     const target=child(node,'pitch'),alter=child(target,'alter');
     if(!pitch.alter)alter?.remove();
@@ -222,7 +246,7 @@ function addPitch(draft,g,pitch){
 function deletePitch(draft,g,p){
   const {nodes}=draft.source;
   const note=nodes.get(p),base=nodes.get(g);
-  unlinkPitch(draft,g,p);
+  unlinkPitch(draft,p);
   if(g.notes.length===1){
     for(const s of note.querySelectorAll('slur'))if(s.parentNode)removeSlur(draft,g,s);
     const pitch=child(note,'pitch');

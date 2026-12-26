@@ -28,6 +28,11 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
     await p.goto('http://127.0.0.1:'+(process.env.PIANO_PORT||8765)+'/');
     assert.deepEqual(await p.locator('#engine option').allTextContents(),['General Piano Model 1','General Piano Model 2']);
     assert.equal(await p.inputValue('#engine'),'general-1');
+    assert.deepEqual(await p.evaluate(()=>[
+      $('sensitivity').selectedOptions[0].textContent,
+      recognitionSettings().threshold===createPianoDetector(selectedModel()).threshold,
+      [...$('sensitivity').options].map(o=>+o.value)
+    ]),['Medium',true,[.018,.0055,.003]]);
     assert.equal(await p.locator('#keyboard button').count(),88);
     const checkKeyboardClear=async()=>{
       assert.equal(await p.locator('#keyboard .active, #keyboard .held').count(),0);
@@ -110,15 +115,18 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
     const results=await p.evaluate(async()=>{
       const out=[];
       for(const rate of [44100,48000])for(const id of ['general-1','general-2']){
-        const ctx=new OfflineAudioContext(1,Math.ceil(rate*3.6),rate);
+        const ctx=new OfflineAudioContext(1,Math.ceil(rate*4.8),rate);
         await prepareProcessor(ctx);
-        const processor=new AudioWorkletNode(ctx,'piano-line',{processorOptions:{model:selectedModel(id),reference:440,threshold:.008}});
+        const processor=new AudioWorkletNode(ctx,'piano-line',{processorOptions:{model:selectedModel(id),...recognitionSettings(false)}});
         const events=[];
         processor.port.onmessage=({data:e})=>{if(e.note)events.push(e.notes)};
-        const [a,b]=await Promise.all([43,55].map(async k=>(await ctx.decodeAudioData(await (await fetch('samples/'+k+'.wav')).arrayBuffer())).getChannelData(0)));
+        const [a,b,c]=await Promise.all([43,55,60].map(async k=>(await ctx.decodeAudioData(await (await fetch('samples/'+k+'.wav')).arrayBuffer())).getChannelData(0)));
         const x=octaveExercise(a,b,rate,440*2**(-2/12),18),src=ctx.createBufferSource();
-        src.buffer=ctx.createBuffer(1,x.length,rate);
-        src.buffer.copyToChannel(x,0);src.connect(processor).connect(ctx.destination);src.start();
+        src.buffer=ctx.createBuffer(1,rate*4.5,rate);
+        src.buffer.copyToChannel(x,0);
+        // A soft middle C after the octave exercise must register exactly once.
+        src.buffer.copyToChannel(normalizeSample(c,rate).map(v=>.11*v),0,rate*3.4);
+        src.connect(processor).connect(ctx.destination);src.start();
         await ctx.startRendering();
         await new Promise(resolve=>setTimeout(resolve,80));
         out.push({id,rate,events});
@@ -126,7 +134,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
       return out;
     });
     console.log('Octave checks',JSON.stringify(results));
-    for(const r of results)assert.deepEqual(r.events,r.id==='general-2'?[[43],[43,55]]:[[43,55],[43,55]]);
+    for(const r of results)assert.deepEqual(r.events,r.id==='general-2'?[[43],[43,55],[60]]:[[43,55],[43,55],[60]]);
     const checkAll=async()=>{
       const y=await p.evaluate(()=>$('keyboard').getBoundingClientRect().top);
       const score=await p.evaluate(()=>JSON.stringify(events));
@@ -294,12 +302,22 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
       return [live,labels()];
     });
     for(const arrows of pair)assert.deepEqual(arrows,['Late → · 100 ms','← Early · 100 ms']);
-    await click('follow');await wait(()=>mode==='follow');
-    await mockKey(60);
-    await wait(()=>practice.matcher.index===1);
-    await wait(()=>practice.matcher.index>=2);
-    assert.ok(await p.evaluate(()=>practice.cue>=2&&practice.matcher.results[1].kind==='uncertain'));
-    await click('follow');await wait(()=>mode==='paused');
+    for(const modeName of ['fixed','adaptive']){
+      await p.selectOption('#followMode',modeName);
+      await click('follow');await wait(()=>mode==='follow');
+      await mockKey(60);
+      await wait(()=>practice.matcher.index===1);
+      await wait(()=>practice.clock>=2.4);
+      assert.ok(await p.evaluate(()=>{
+        const m=practice.matcher,blue=practice.expected[0];
+        const head=practice.heads.get(tickKey(m.targets[1].tick))[0];
+        return m.index===1&&m.results.length===1&&practice.cue===1&&practice.expected.length===1&&
+          blue.matches('.practice-mark.expected')&&blue.parentElement===head.row&&
+          Math.abs(parseFloat(blue.style.left)-head.x)<.01;
+      }));
+      await click('follow');await wait(()=>mode==='paused');
+      assert.equal(await p.locator('.practice-mark.expected').count(),0);
+    }
     await p.evaluate(async()=>{
       const ctx=audio(),rate=ctx.sampleRate,clips=new Map();
       const keys=[60,62,64,65,67,69];
@@ -428,6 +446,24 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
       if(dialog==='calibrate')await click('pianoSetup');
       assert.equal(await p.evaluate(id=>$(id).scrollWidth>$(id).clientWidth+1,dialog),false,dialog);
     }
+    await click('calClose');await esc();
+    // Explicit tempo choices survive Practice and refresh. Starting a new
+    // take uses the displayed BPM with the saved microphone preferences.
+    await p.setInputFiles('#fileXML',{name:'pulse.musicxml',mimeType:'application/xml',buffer:Buffer.from(pulseXML)});
+    await wait(()=>imported?.title==='Pulse');
+    await p.evaluate(()=>{window.testAudio=null});
+    await p.selectOption('#followMode','fixed');
+    await click('follow');await wait(()=>mode==='follow');
+    await click('tempo');await p.fill('#bpm','84');await p.press('#bpm','Enter');
+    assert.equal(await p.evaluate(()=>practice.matcher.speed),.7);
+    await click('follow');await wait(()=>mode==='paused');
+    await p.reload();await wait(()=>scoreLibrary.current?.title==='Pulse');
+    assert.deepEqual(await p.evaluate(()=>[scoreTempo(),plan.attacks[1].start,imported.tempos[0].bpm]),[84,60/84,120]);
+    await click('settings');await p.selectOption('#sensitivity','.003');await p.uncheck('#auto');await esc();
+    await p.reload();await wait(()=>scoreLibrary.current?.title==='Pulse');
+    await click('listen');await wait(()=>mode==='live');
+    assert.deepEqual(await p.evaluate(()=>[scoreTempo(),recognitionSettings().threshold,$('auto').checked]),[84,.003,false]);
+    await click('listen');await wait(()=>mode==='idle');
     assert.equal(requests.some(path=>/non-prod|\/models\/(?!general-)|piano-v\d/.test(path)),false);
     assert.deepEqual(errors,[]);
     console.log('Browser integration passed');

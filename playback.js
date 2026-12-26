@@ -45,12 +45,15 @@ function syncTransportControls(){
   $('libraryButton').disabled=recording();
   $('openXML').disabled=recording();
 }
-function refreshTransport(){
-  syncTransportControls();
+function refreshPlan(){
   plan=imported?importedPlan(imported,scoreTempo()):
     events[0]?.ends?trackedPlan(events,scoreTempo()):performancePlan(scoreBars,scoreTempo());
   let latestEnd=0;
   for(const a of plan.attacks)a.latestEnd=latestEnd=Math.max(latestEnd,a.end);
+}
+function refreshTransport(){
+  syncTransportControls();
+  refreshPlan();
   $('seek').max=plan.duration||1;
   $('seek').value=position=0;
   $('total').textContent=clockText(Math.ceil(plan.duration));
@@ -69,6 +72,13 @@ function updatePreferences(){
   if(imported)imported.playbackBpm=tempoBpm;
   lastScore='';
   render();
+  if(mode==='follow'||mode==='connecting'){
+    // The active matcher has its own targets and clock. Save only the
+    // user's chosen BPM for this score, never Adaptive's learned speed.
+    refreshPlan();
+    scoreLibrary.update();
+    return;
+  }
   if(recording())return;
   refreshTransport();
   scoreLibrary.update();

@@ -92,17 +92,14 @@ function rhythmOptions(draft,g){
 }
 function tieBackTarget(draft,g,p){
   if(!p||!draft.index||!sameDuration(g.at,0))return null;
-  const bar=draft.score.bars[draft.index-1];
-  const previous=bar.groups.findLast(item=>sameVoice(g,item));
-  if(!previous||!sameDuration(previous.at+previous.size,bar.length))return null;
-  const tone=previous.notes.find(n=>n.key===p.key);
-  return tone?{previous,tone}:null;
+  const peer=tiePeer(draft,g,p,false);
+  return peer?{previous:peer.group,tone:peer.note}:null;
 }
 function toggleTieBack(draft,g,p){
   const target=tieBackTarget(draft,g,p);
   if(!target)return;
-  const {previous,tone}=target;
-  toggleTie({...draft,index:draft.index-1},previous,tone);
+  // Searching forward again can select the same pitch on the other staff.
+  toggleTiePair(draft,target.tone,p);
 }
 
 function writeDuration(note,units,shape){
@@ -214,7 +211,7 @@ function joinTies(draft,previous,g){
     const kept=previous.notes.find(n=>n.key===p.key);
     if(kept)putTie(nodes.get(kept),'start');
     else{
-      const next=neighborGroups(draft,g,true)[0]?.notes.find(n=>n.midi===p.midi);
+      const next=tiePeer(draft,g,p,true)?.note;
       removeTie(nodes.get(next),'stop');
     }
   }

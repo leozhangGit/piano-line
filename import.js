@@ -124,6 +124,43 @@ function measureClefs(groups,events,active,length){
   return {clefs,clefChanges};
 }
 
+// Resolve ties at the written boundary, before creating playback attacks.
+// A backup can put the end before the start in the document. Prefer the
+// same staff, then accept only a unique continuation across the two staves
+// of the same part and voice. Keep IDs serializable for the row cache.
+function resolveTies(written,source){
+  const boundaries=new Map();
+  if(source)source.ties=new Map();
+  function boundary(p,tick){
+    const key=JSON.stringify([p.part,p.group.voice,p.note.midi,notationTime(tick)]);
+    if(!boundaries.has(key))boundaries.set(key,{starts:[],stops:[]});
+    return boundaries.get(key);
+  }
+  let id=0;
+  for(const p of written){
+    if(p.note.start){
+      p.note.tieOut=++id;
+      boundary(p,p.tick+p.ticks).starts.push(p);
+    }
+    if(p.note.stop)boundary(p,p.tick).stops.push(p);
+  }
+  function join(from,to){
+    to.note.tieIn=from.note.tieOut;
+    to.previous=from;
+    if(source)source.ties.set(to.note.tieIn,{from,to});
+  }
+  for(const {starts,stops} of boundaries.values()){
+    for(const to of stops){
+      const i=starts.findIndex(from=>from.group.staff===to.group.staff);
+      if(i>=0)join(starts.splice(i,1)[0],to);
+    }
+    const remaining=stops.filter(p=>!p.previous);
+    if(starts.length===1&&remaining.length===1)join(starts[0],remaining[0]);
+    // An unmatched stop is a playable attack. Give it a visible cue too.
+    for(const p of remaining)if(!p.previous)p.note.stop=false;
+  }
+}
+
 // During an edit, keep a map back to the exact MusicXML nodes. Other parts,
 // voice offsets, tuplets and directions never need to be reconstructed.
 function parseMusicXML(xml,filename,source){
@@ -138,7 +175,7 @@ function parseMusicXML(xml,filename,source){
   const measures=selected.map(p=>xmlChildren(p,'measure'));
   const count=Math.max(...measures.map(m=>m.length));
   if(count>2000||root.querySelectorAll('note').length>50000)throw new Error('This score is too large. Open a shorter excerpt.');
-  const bars=[],tempos=[],held=new Map(),attacks=[],staffState=selected.map(()=>({divisions:1,directions:[],strikes:[]}));
+  const bars=[],tempos=[],written=[],attacks=[],staffState=selected.map(()=>({divisions:1,directions:[],strikes:[]}));
   const clefs=['treble','bass'],octaves=[0,0];
   let key='C',meter='4/4',start=0;
   for(let i=0;i<count;i++){
@@ -244,16 +281,7 @@ function parseMusicXML(xml,filename,source){
           const note=musicPitch(el);
           last.notes.push(note);
           remember(note,el);
-          const id=[staff,voice,note.midi].join('/');
-          const previous=note.stop&&held.get(id);
-          const attack=previous||{staff,tick:start+onset,notes:[note.midi],accent:last.accent};
-          if(!previous){
-            attacks.push(attack);
-            state.strikes.push(attack);
-          }
-          attack.until=start+onset+ticks*(last.short && !note.start ? .45 : 1);
-          if(note.start)held.set(id,attack);
-          else held.delete(id);
+          written.push({part:p,group:last,note,tick:start+onset,ticks});
         }
         if(!chord)at+=ticks;
         length=Math.max(length,onset+ticks);
@@ -267,6 +295,18 @@ function parseMusicXML(xml,filename,source){
     const staffClefs=measureClefs(groups,clefEvents,clefs,length);
     bars.push({start,length,groups,marks,words,key,meter,...staffClefs,final:i===count-1});
     start+=length;
+  }
+  resolveTies(written,source);
+  written.sort((a,b)=>a.tick-b.tick);
+  for(const p of written){
+    const {part,group,note,tick,ticks}=p;
+    p.attack=p.previous?.attack;
+    if(!p.attack){
+      p.attack={staff:group.staff,tick,notes:[note.midi],accent:group.accent};
+      attacks.push(p.attack);
+      staffState[part].strikes.push(p.attack);
+    }
+    p.attack.until=tick+ticks*(group.short&&!note.start ? .45 : 1);
   }
   if(!attacks.length&&!bars.some(b=>b.groups.length))throw new Error('This score contains no notes or rests.');
   for(const {strikes,directions} of staffState){
@@ -320,7 +360,7 @@ function drawImportedMeasure({bar,staves,ctx,x,w,startX,host,scale,text,label,li
   const column=t=>startX+layout.position(t,w+x-startX);
   const times=new Set([0]),centers=new Map();
   const namesAt=new Map();
-  const hands=[];
+  const hands=[],tieEnds=[];
 
   for(const staff of [1,2]){
     if(bar.words.length)hands.push(ctx.openGroup('written-hand'));
@@ -363,17 +403,18 @@ function drawImportedMeasure({bar,staves,ctx,x,w,startX,host,scale,text,label,li
         }
         g.notes.forEach((pitch,k)=>{
           if(!pitch.stop)placeHead(host,bar.start+g.at,pitch.midi,note,k,scale,staff);
-          const id=[staff,voice,pitch.midi].join('/');
-          const prev=links.ties.get(id);
-          if(pitch.stop){
-            new V.StaveTie({first_note:prev?.note,last_note:note,first_indices:[prev?.index??k],last_indices:[k]}).setContext(ctx).draw();
-            links.ties.delete(id);
-          }
-          if(pitch.start)links.ties.set(id,{note,index:k});
+          if(pitch.tieIn)tieEnds.push({id:pitch.tieIn,note,k});
+          if(pitch.tieOut)links.ties.set(pitch.tieOut,{note,index:k});
         });
       });
     });
     if(bar.words.length)ctx.closeGroup();
+  }
+  // Both hands must be engraved before connecting a lower-to-upper tie.
+  for(const {id,note,k} of tieEnds){
+    const prev=links.ties.get(id);
+    new V.StaveTie({first_note:prev?.note,last_note:note,first_indices:[prev?.index??k],last_indices:[k]}).setContext(ctx).draw();
+    links.ties.delete(id);
   }
   drawDirections(bar,ctx,hands,x,w,t=>centers.get(t)??column(t)+6,text,links);
   for(const t of [...times].sort((a,b)=>a-b)){
